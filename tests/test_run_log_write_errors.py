@@ -4,12 +4,15 @@ the outcome of the task it records: the log stops, once and visibly."""
 import asyncio
 import errno
 import io
+import json
 from unittest.mock import AsyncMock
 
 import pytest
+from mcp.shared.memory import create_connected_server_and_client_session
 
 from freefall.clock import SessionClock
 from freefall.config import Config
+from freefall.mcp import build
 from freefall.providers.base import ProviderError
 from freefall.providers.fake import FakeProvider
 from freefall.server.session import Session
@@ -133,6 +136,53 @@ def test_a_model_failure_keeps_its_own_message(capsys):
     assert message.startswith("Model call failed (fake:scripted): ") and "HTTP 401" in message
     assert notes == [message] and "OSError" not in message
     assert capsys.readouterr().err.count("run log stopped") == 1
+
+
+@pytest.mark.parametrize(
+    "verb, state, outcome",
+    [
+        ("say", "done", "needs_input"),
+        ("done", "done", "completed"),
+        (None, "stopped", "stopped"),
+    ],
+)
+def test_mcp_keeps_the_task_outcome_when_run_done_cannot_be_written(monkeypatch, verb, state, outcome):
+    title, note = "Prepare a draft", "Which folder?"
+    model = FakeProvider(script=f'{verb} "{note}"\n') if verb else FailedModel()
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: model)
+    store = FullDisk("run_done")
+
+    async def run():
+        s = _session(store)
+        # Another task with the same title and note makes the returned id matter.
+        other = s.tasks.add(title)
+        s.tasks.note(note, other.id)
+        s.tasks.done(other.id)
+        async with create_connected_server_and_client_session(build(s)) as client:
+            started = await client.call_tool("freefall_run_task", {"text": title, "mode": "dry-run"})
+            assert not started.isError
+            task_id = json.loads(started.content[0].text)["task_id"]
+            await asyncio.wait_for(s.job, timeout=5)
+            status = await client.call_tool("freefall_task_status", {"id": task_id})
+            tasks = await client.call_tool("freefall_tasks", {})
+        return task_id, other.id, status, tasks, _errors(s)
+
+    task_id, other_id, status, tasks, errors = asyncio.run(run())
+    assert store.failing and "run_done" not in _types(store.kept)
+    assert task_id != other_id
+    assert not status.isError and not tasks.isError
+    got = json.loads(status.content[0].text)
+    rows = [json.loads(item.text) for item in tasks.content]
+    assert len(rows) == 2 and all(row["title"] == title for row in rows)
+    assert {row["task_id"] for row in rows} == {task_id, other_id}
+    assert [row for row in rows if row["task_id"] == task_id] == [got]
+    assert (got["task_id"], got["state"], got["outcome"]) == (task_id, state, outcome)
+    if verb:
+        assert not errors and got["notes"] == [note]
+    else:
+        (error,) = errors
+        assert error["code"] == "error" and "HTTP 401" in error["message"]
+        assert got["notes"] == [error["message"]] and "OSError" not in error["message"]
 
 
 class ShortWrite:
