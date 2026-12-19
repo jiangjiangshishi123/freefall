@@ -647,6 +647,25 @@ class CodexClient:
             q.put_nowait(None)
         return q
 
+    def release_finished_thread(self, thread_id: str, turn_id: str, turn: Any) -> None:
+        # The shared app-server keeps even ephemeral threads loaded while subscribed.
+        # Only the matching terminal event tells us this private turn is over.
+        if self.closed or not turn_id or not isinstance(turn, dict) or turn.get("id") != turn_id:
+            return
+        if turn.get("status") not in ("completed", "failed", "interrupted"):
+            return
+
+        async def send() -> None:
+            # Reserve a normal request id, but keep no pending reply for this
+            # best-effort cleanup. The reader ignores replies without a waiter.
+            self._next += 1
+            msg = {"method": "thread/unsubscribe", "id": self._next, "params": {"threadId": thread_id}}
+            async with asyncio.timeout(5):
+                await self.t.send(msg)
+
+        task = asyncio.create_task(send())
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())
+
     def unsubscribe(self, thread_id: str) -> None:
         self._threads.pop(thread_id, None)
 
@@ -914,6 +933,7 @@ class ChatGPTProvider:
                     # delivered twice is caught by its callId above.
                     text = []
                 elif method == "turn/completed":
+                    client.release_finished_thread(thread_id, turn_id, params.get("turn"))
                     finished = True
                     t = params.get("turn") or {}
                     if t.get("status") == "failed":

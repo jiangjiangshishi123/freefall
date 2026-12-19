@@ -630,6 +630,39 @@ def test_any_other_tool_stops_the_step_and_interrupts_codex(item):
     assert {"method": "turn/interrupt", "id": t.sent[-1]["id"], "params": {"threadId": "T", "turnId": "U"}} in t.sent
 
 
+def test_finished_turn_releases_its_subscription_without_waiting_for_a_reply():
+    sent = asyncio.Event()
+
+    async def turn(t):
+        await t.from_codex.put(note("turn/completed", turn={"id": "U", "status": "completed"}))
+        await t.to_codex.get()  # consume the request but never answer it
+        sent.set()
+
+    async def consume(p):
+        async with asyncio.timeout(2):
+            assert [line async for line in p.stream(MSGS)] == []
+            await sent.wait()
+            assert not (await p._client())._pending
+
+    _, t = run_memory(turn, consume)
+    assert [m["params"] for m in t.sent if m.get("method") == "thread/unsubscribe"] == [{"threadId": "T"}]
+
+
+@pytest.mark.parametrize("status", ["completed", "failed", "interrupted"])
+def test_only_the_matching_terminal_turn_can_release_a_thread(status):
+    async def run():
+        t = MemoryTransport()
+        client = chatgpt.CodexClient(t)
+        client.release_finished_thread("old", "U", {"id": "previous", "status": status})
+        client.release_finished_thread("active", "U", {"id": "U", "status": "inProgress"})
+        client.release_finished_thread("T", "U", {"id": "U", "status": status})
+        await asyncio.wait_for(t.to_codex.get(), 2)
+        assert [m["params"] for m in t.sent] == [{"threadId": "T"}]
+        assert not client._pending
+
+    asyncio.run(run())
+
+
 def test_approval_requests_are_cancelled():
     async def turn(t):
         await t.from_codex.put({"id": 9, **note("item/commandExecution/requestApproval", itemId="c", command="rm")})
