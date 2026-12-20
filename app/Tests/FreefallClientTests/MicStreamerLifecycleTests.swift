@@ -13,6 +13,7 @@ import Testing
         var handlers: [(AVAudioPCMBuffer) -> Void] = []
         var startError: Error?
         var selectedDevice: UInt32?
+        var onStop: (() -> Void)?
         var onRemoveTap: (() -> Void)?
 
         func selectDevice(_ deviceID: UInt32?) { selectedDevice = deviceID }
@@ -28,7 +29,11 @@ import Testing
             if let startError { throw startError }
         }
 
-        func stop() { calls.append("stop") }
+        func stop() {
+            calls.append("stop")
+            onStop?()
+        }
+
         func removeTap() {
             calls.append("removeTap")
             onRemoveTap?()
@@ -212,6 +217,28 @@ import Testing
         mic.stop()
         #expect(chunks.count == chunksAfterPress1 + 1)
         #expect(chunks.last!.count < chunks[0].count)
+    }
+
+    @Test func finalTapDuringStopCompletesChunkBeforeTail() throws {
+        let backend = FakeBackend()
+        let mic = MicStreamer(backend: backend)
+        var chunks: [Data] = []
+        mic.onChunk = { chunks.append($0) }
+
+        try mic.start()
+        let tap = try #require(backend.handlers.last)
+        tap(buffer(seconds: 0.030, amplitude: 0))
+        #expect(chunks.isEmpty)
+        // This tap begins inside backend.stop(), before the engine is quiescent.
+        let last = buffer(seconds: 0.011)
+        backend.onStop = { tap(last) }
+        mic.stop()
+
+        // 30 ms of silence followed by 10 ms of tone, then the last 1 ms.
+        try #require(chunks.map(\.count) == [1_920, 48])
+        #expect(chunks[0].prefix(1_440).allSatisfy { $0 == 0 })
+        #expect(chunks[0].dropFirst(1_440).contains { $0 != 0 })
+        #expect(chunks[1].contains { $0 != 0 })
     }
 
     @Test func inFlightFullChunkEmitsBeforeStopTail() throws {
