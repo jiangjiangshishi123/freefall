@@ -1,12 +1,15 @@
 """Stream text commands from the OpenAI Responses SSE endpoint."""
 
+import asyncio
 import base64
 import json
 import os
 from dataclasses import asdict
 
+import anyio
 import httpx
 
+from ..config import _is_loopback
 from ._http import _safe_error_text, client
 from .base import Frame, Message, ProviderError, StreamTiming, parse_retry_after
 
@@ -69,12 +72,14 @@ class OpenAIResponses:
                     retry_after=parse_retry_after(response.headers.get("retry-after")),
                 )
             saw_event = False
-            async for line in response.aiter_lines():
+            lines = response.aiter_lines()
+            async for line in lines:
                 if not line.startswith("data:"):
                     continue
                 data = line[5:].strip()
                 if data == "[DONE]":
                     self.timing.mark_done()
+                    await _finish_reply(response, lines)
                     return
                 try:
                     event = json.loads(data)
@@ -90,6 +95,7 @@ class OpenAIResponses:
                     usage = event["response"].get("usage") or {}
                     self.timing.input_tokens = usage.get("input_tokens")
                     self.timing.output_tokens = usage.get("output_tokens")
+                    await _finish_reply(response, lines)
                     return
                 elif kind in (
                     "error",
@@ -102,6 +108,52 @@ class OpenAIResponses:
                 kind = response.headers.get("content-type", "").split(";")[0] or "no content type"
                 raise ProviderError(f"{host} sent no stream events (reply type {kind})")
             raise ProviderError("Responses stream ended prematurely")
+
+
+async def _finish_reply(response: httpx.Response, lines) -> None:
+    """Let a buffered HTTP/1.1 end marker put the connection back in the pool."""
+    if response.is_closed:
+        return
+    try:
+        url = response.url
+    except RuntimeError:  # No request associated with this response.
+        return
+    if url.scheme != "https" or _is_loopback(url.host):
+        return
+
+    async def end():
+        def stop_reading():
+            # HTTPX sets is_closed before transport cleanup finishes.
+            if not response.is_closed:
+                reading.cancel()
+
+        # Respect httpcore's own cancellation shields during an early reset.
+        with anyio.CancelScope() as reading:
+            asyncio.get_running_loop().call_soon(stop_reading)
+            try:
+                # At most the blank line, an optional [DONE], another blank and EOF.
+                for _ in range(4):
+                    line = await anext(lines, None)
+                    if line is None or line.strip() not in ("", "data: [DONE]"):
+                        break
+            except Exception:
+                if response.is_closed:  # A close error, not a read past the answer.
+                    raise
+        await response.aclose()
+
+    tail = asyncio.create_task(end())
+    # A pending read gets one turn. Cancellation must never interrupt a close.
+    cancelled = None
+    while not tail.done():
+        try:
+            await asyncio.wait([tail])
+        except asyncio.CancelledError as exc:
+            cancelled = cancelled or exc
+    if cancelled is not None:
+        if not tail.cancelled():
+            tail.exception()
+        raise cancelled
+    tail.result()
 
 
 def _event_reason(event: dict) -> str:
