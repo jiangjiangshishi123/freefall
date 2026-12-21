@@ -36,6 +36,8 @@ pub struct WinInput {
     held: Held,
     /// The layout the keys in `held` went down with (public #1561).
     held_layout: keys::HeldLayout<HKL>,
+    /// The button mapping for any presses still held in drive mode.
+    swapped: bool,
 }
 
 fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
@@ -178,9 +180,7 @@ fn input(r: &Record, swapped: bool) -> Option<INPUT> {
 }
 
 /// One SendInput call; returns how many records Windows accepted.
-fn send(records: &[Record]) -> usize {
-    // SAFETY: a plain system metric read, at each send so a change applies at once.
-    let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+fn send(records: &[Record], swapped: bool) -> usize {
     let inputs: Vec<INPUT> = records.iter().filter_map(|r| input(r, swapped)).collect();
     if inputs.is_empty() {
         return records.len();
@@ -260,12 +260,17 @@ impl WinInput {
         let front = || unsafe { GetForegroundWindow() }.0 as isize;
         let on_target = |w: isize| target.is_none_or(|t| owned_by(HWND(w as *mut _), t));
         let mut watch = keys::TypingWatch::new(&user_input, &modifiers, &front, &on_target);
+        // A partial send can need a second call to release the same button.
+        self.swapped = keys::swap_for_batch(&self.held, events, self.swapped, || {
+            // SAFETY: a plain system metric read.
+            unsafe { GetSystemMetrics(SM_SWAPBUTTON) != 0 }
+        });
         let driven = keys::drive(
             events,
             screen,
             &layout_fn(layout),
             &mut self.held,
-            &mut send,
+            &mut |records| send(records, self.swapped),
             &mut |ms| std::thread::sleep(Duration::from_millis(ms)),
             &mut |ms, held| {
                 std::thread::sleep(Duration::from_millis(ms));
@@ -322,7 +327,7 @@ impl WinInput {
         let records = records_for(&self.held, screen, &layout_fn(layout));
         // Forget them either way: retrying a blocked release would only repeat.
         self.held.clear();
-        if send(&records) < records.len() {
+        if send(&records, self.swapped) < records.len() {
             return Err(format!("input: Windows blocked releasing {}", names.join(", ")));
         }
         Ok(names)

@@ -301,6 +301,24 @@ fn buttons(b: Button) -> (u32, u32) {
     }
 }
 
+/// Use the same physical buttons until all left/right presses have been
+/// released, even across commands. A held keyboard modifier does not pin them.
+pub fn swap_for_batch(held: &Held, events: &[PlannedEvent], previous: bool, read: impl FnOnce() -> bool) -> bool {
+    let left_or_right = |event: &PlannedEvent| match event {
+        PlannedEvent::MouseDown { button } | PlannedEvent::MouseUp { button } => {
+            matches!(button, Button::Left | Button::Right)
+        }
+        _ => false,
+    };
+    if !events.iter().any(left_or_right) {
+        return previous;
+    }
+    if !held.is_empty() && held.release_events().iter().any(left_or_right) {
+        return previous;
+    }
+    read()
+}
+
 /// SendInput button flags are physical: with the primary button set to the
 /// right (SM_SWAPBUTTON, a left-handed mouse), the user's left click is the
 /// physical right button. Swaps the left and right down/up bits.
@@ -1453,6 +1471,21 @@ mod tests {
                 unit(b'c', KEYEVENTF_KEYUP),
             ]
         );
+    }
+
+    #[test]
+    fn button_mapping_survives_a_hold_but_refreshes_after_release() {
+        let mut held = Held::default();
+        let down = PlannedEvent::MouseDown { button: Button::Left };
+        let up = PlannedEvent::MouseUp { button: Button::Left };
+        held.apply(&PlannedEvent::KeyDown { key: "shift".into() });
+        let swapped = swap_for_batch(&held, std::slice::from_ref(&down), false, || true);
+        assert!(swapped);
+        held.apply(&down);
+        assert!(swap_for_batch(&held, &[], swapped, || false));
+        assert!(swap_for_batch(&held, std::slice::from_ref(&up), swapped, || false));
+        held.apply(&up);
+        assert!(!swap_for_batch(&held, &[down], swapped, || false));
     }
 
     #[test]

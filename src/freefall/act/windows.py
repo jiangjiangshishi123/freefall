@@ -189,6 +189,7 @@ class WindowsBackend:
     # 1,000 characters about 15 s, the Windows client's limit
     # (server/dispatch.py WINDOWS_DRIVE_TYPE_CHARS). Executor refuses longer.
     max_type_chars = 1_000
+    _button_swap: bool | None = None
 
     def __init__(self) -> None:
         ensure_dpi_aware()
@@ -242,9 +243,13 @@ class WindowsBackend:
             button = e.button
             # SendInput buttons are physical: with the primary button set to the
             # right (left-handed mouse), the user's left click is the right one.
-            pressed = e.kind in {"mouse_down", "mouse_up"}
-            if pressed and button in {"left", "right"} and self._user32.GetSystemMetrics(SM_SWAPBUTTON):
-                button = "right" if button == "left" else "left"
+            if e.kind in {"mouse_down", "mouse_up"} and button in {"left", "right"}:
+                # A stop or a settings change mid-drag must release the physical
+                # button we pressed. Keep one mapping for all clicks in a double.
+                if self._button_swap is None or (e.kind == "mouse_down" and e.click_state == 1):
+                    self._button_swap = bool(self._user32.GetSystemMetrics(SM_SWAPBUTTON))
+                if self._button_swap:
+                    button = "right" if button == "left" else "left"
             if e.kind == "mouse_down":
                 if e.button not in BUTTON_DOWN:
                     raise ValueError(f"unknown mouse button {e.button!r}")

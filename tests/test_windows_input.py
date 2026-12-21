@@ -148,6 +148,30 @@ def test_swapped_mouse_buttons_send_the_users_left_click(backend):
         assert [i.mi.dwFlags for i in sent[-2] + sent[-1]] == [down, up]
 
 
+def test_swap_change_waits_for_the_next_gesture(backend):
+    from freefall.act import windows as W
+    from freefall.act.events import OSEvent
+
+    b, sent = backend
+    swapped = True
+    b._user32.GetSystemMetrics = lambda index: int(index == W.SM_SWAPBUTTON and swapped)
+    b.post(OSEvent("mouse_down"))
+    swapped = False
+    b.post(OSEvent("mouse_up"))
+    b.post(OSEvent("mouse_down", click_state=2))
+    b.post(OSEvent("mouse_up", click_state=2))
+    b.post(OSEvent("mouse_down"))
+    b.post(OSEvent("mouse_up"))
+    assert [i.mi.dwFlags for batch in sent for i in batch] == [
+        W.MOUSEEVENTF_RIGHTDOWN,
+        W.MOUSEEVENTF_RIGHTUP,
+        W.MOUSEEVENTF_RIGHTDOWN,
+        W.MOUSEEVENTF_RIGHTUP,
+        W.MOUSEEVENTF_LEFTDOWN,
+        W.MOUSEEVENTF_LEFTUP,
+    ]
+
+
 def test_scroll_directions_and_wheel_units(backend):
     from freefall.act import windows as W
     from freefall.act.events import OSEvent
