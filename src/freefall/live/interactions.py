@@ -37,6 +37,7 @@ import base64
 import json
 import ssl
 import time
+from contextlib import suppress
 from io import BytesIO
 from typing import Any, AsyncIterator, Callable, Sequence
 
@@ -53,6 +54,7 @@ from .base import LiveEvent, Usage, resample_pcm16
 DEFAULT_MODEL = "gemini-live-duplex-1"
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 IN_RATE = 16_000
+RECONNECT_WAIT_S = 5.0  # original 50 x 100 ms budget for a disconnected writer
 OUT_RATE = 24_000
 KEEPALIVE_S = 0.1  # zero PCM every 100 ms while the mic sends nothing
 MAX_EDGE = 1280  # screen frames: at most 1280 px on the longest edge
@@ -145,6 +147,7 @@ class GeminiInteractionsBackend:
         self._cm = None
         self._ws = None
         self._lock = asyncio.Lock()
+        self._pending_reconnects = 0
         self._keepalive: asyncio.Task | None = None
         self._last_audio = -1e9
         self._closed = False
@@ -193,7 +196,8 @@ class GeminiInteractionsBackend:
                 raise ProviderError("Gemini Live WebSocket is not connected")
         except BaseException:
             self._pending.clear()
-            await cm.__aexit__(None, None, None)
+            with suppress(Exception):  # preserve the setup failure or cancellation
+                await cm.__aexit__(None, None, None)
             raise
         self._cm, self._ws = cm, ws
 
@@ -225,21 +229,29 @@ class GeminiInteractionsBackend:
 
     async def _reconnect(self) -> bool:
         """Server drained the stream leg: attach again to the same interaction."""
-        async with self._lock:
-            if not self.interaction_id or self._closed:
-                return False
-            old, self._cm, self._ws = self._cm, None, None
-            if old is not None:
+        # A send can still own the lock when the reader starts reconnecting.
+        # Writers behind us must count this time even while _ws is still set.
+        self._pending_reconnects += 1
+        try:
+            async with self._lock:
+                if not self.interaction_id or self._closed:
+                    return False
+                old, self._cm, self._ws = self._cm, None, None
+                if old is not None:
+                    try:
+                        await old.__aexit__(None, None, None)
+                    except Exception:
+                        pass
+                if self._closed:  # close() may have run while the old socket was exiting
+                    return False
                 try:
-                    await old.__aexit__(None, None, None)
+                    await self._attach({"event_type": "interaction.connect", "id": self.interaction_id})
                 except Exception:
-                    pass
-            try:
-                await self._attach({"event_type": "interaction.connect", "id": self.interaction_id})
-            except Exception:
-                return False
-            self.reconnects += 1
-            return True
+                    return False
+                self.reconnects += 1
+                return True
+        finally:
+            self._pending_reconnects -= 1
 
     def _closed_error(self, exc: ConnectionClosed) -> ProviderError:
         close = exc.rcvd or exc.sent
@@ -261,10 +273,22 @@ class GeminiInteractionsBackend:
         return [e for e in events if isinstance(e, dict)]
 
     async def _send(self, payload: dict) -> None:
-        async with self._lock:
+        if self._closed:
+            raise ProviderError("Gemini Live WebSocket is not connected")
+        # Keep the old reconnect budget for queued data. Once a write starts
+        # it must finish on its own socket, without a timeout or a replay here.
+        try:
+            budget = RECONNECT_WAIT_S if self._ws is None or self._pending_reconnects else None
+            async with asyncio.timeout(budget):
+                await self._lock.acquire()
+        except TimeoutError:
+            raise ProviderError("Gemini Live WebSocket is not connected") from None
+        try:
             if self._closed or self._ws is None:
                 raise ProviderError("Gemini Live WebSocket is not connected")
             await self._write(self._ws, payload)
+        finally:
+            self._lock.release()
 
     async def _write(self, ws, payload: dict) -> None:
         await ws.send(json.dumps(payload, separators=(",", ":")))

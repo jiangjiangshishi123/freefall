@@ -713,3 +713,149 @@ def test_duplex_stop_in_first_batch_blocks_a_late_action():
             await agent.close()
 
     asyncio.run(run())
+
+
+def test_duplex_a_writer_expiring_during_reattachment_is_never_sent_later(monkeypatch):
+    async def run():
+        waiting = asyncio.Event()
+
+        class Delayed(FakeSocket):
+            async def recv(self):
+                waiting.set()
+                return await super().recv()
+
+        second = Delayed(created=False)
+        b, _ = backend(FakeSocket(), second)
+        await b.connect("", TOOLS)
+        reconnect = asyncio.create_task(b._reconnect())
+        try:
+            await waiting.wait()
+            with pytest.raises(ProviderError):
+                await b.send_audio(pcm(240), 24000)
+            _push(second, {"event_type": "interaction.connected"})
+            assert await reconnect
+            await b.send_tool_result("fresh", "say", {"ok": True})
+            assert second.kinds() == ["interaction.connect", "function_result"]
+        finally:
+            reconnect.cancel()
+            await asyncio.gather(reconnect, return_exceptions=True)
+            await b.close()
+
+    monkeypatch.setattr(ia, "RECONNECT_WAIT_S", 0.01, raising=False)
+    asyncio.run(asyncio.wait_for(run(), timeout=2))
+
+
+def test_duplex_close_during_old_socket_cleanup_does_not_open_another_socket():
+    async def run():
+        b, conn = backend(FakeSocket(), FakeSocket())
+        await b.connect("", TOOLS)
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def finish(*_):
+            entered.set()
+            await release.wait()
+
+        b._cm.__aexit__ = finish
+        reconnect = asyncio.create_task(b._reconnect())
+        try:
+            await entered.wait()
+            await b.close()
+            release.set()
+            assert not await reconnect
+            assert len(conn.calls) == 1
+        finally:
+            release.set()
+            await asyncio.gather(reconnect, return_exceptions=True)
+            await b.close()
+
+    asyncio.run(asyncio.wait_for(run(), timeout=2))
+
+
+def test_duplex_cleanup_error_does_not_hide_cancelled_reattachment():
+    async def run():
+        waiting = asyncio.Event()
+
+        class Delayed(FakeSocket):
+            async def recv(self):
+                waiting.set()
+                return await super().recv()
+
+        b, _ = backend(FakeSocket(), Delayed(created=False))
+        await b.connect("", TOOLS)
+        connector = b._connect
+        cleanup = AsyncMock(side_effect=RuntimeError("cleanup failed"))
+
+        def connect(*args, **kwargs):
+            cm = connector(*args, **kwargs)
+            cm.__aexit__ = cleanup
+            return cm
+
+        b._connect = connect
+        reconnect = asyncio.create_task(b._reconnect())
+        try:
+            await waiting.wait()
+            reconnect.cancel("reader stopped")
+            with pytest.raises(asyncio.CancelledError, match="reader stopped"):
+                await reconnect
+            cleanup.assert_awaited_once()
+        finally:
+            reconnect.cancel()
+            await asyncio.gather(reconnect, return_exceptions=True)
+            await b.close()
+
+    asyncio.run(asyncio.wait_for(run(), timeout=2))
+
+
+@pytest.mark.parametrize("reconnecting", [False, True])
+def test_duplex_reconnect_budget_starts_even_when_an_old_write_owns_the_lock(monkeypatch, reconnecting):
+    async def run():
+        first, second = FakeSocket(), FakeSocket()
+        b, _ = backend(first, second)
+        await b.connect("", TOOLS)
+        started, release, queued = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        class ObservedLock(asyncio.Lock):
+            async def acquire(self):
+                if self.locked():
+                    queued.set()
+                return await super().acquire()
+
+        b._lock = ObservedLock()
+        send = first.send
+
+        async def slow(raw):
+            started.set()
+            await release.wait()
+            await send(raw)
+
+        first.send = slow
+        audio = asyncio.create_task(b.send_audio(pcm(240), 24000))
+        tasks = [audio]
+        try:
+            await started.wait()
+            if reconnecting:
+                tasks.append(asyncio.create_task(b._reconnect()))
+                await queued.wait()
+                queued.clear()
+            reply = asyncio.create_task(b.send_tool_result("one", "say", {"ok": True}))
+            tasks.append(reply)
+            # The zero deadline, when applicable, is armed before acquire().
+            # Hold the old write until the reply really queues behind it.
+            await queued.wait()
+            release.set()
+            await audio
+            if reconnecting:
+                with pytest.raises(ProviderError):
+                    await reply
+                assert await tasks[1]
+                assert second.kinds() == ["interaction.connect"]
+            else:
+                await reply
+                assert first.kinds()[-2:] == ["input.audio.append", "function_result"]
+        finally:
+            release.set()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await b.close()
+
+    monkeypatch.setattr(ia, "RECONNECT_WAIT_S", 0.0, raising=False)
+    asyncio.run(asyncio.wait_for(run(), timeout=2))
