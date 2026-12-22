@@ -159,6 +159,35 @@ import FreefallCore
         session.close()
     }
 
+    @Test func aRecoveredCaptureGetsAFreshDelayAndOneReportOnTheNextInterruption() {
+        let session = ClientSession(config: SessionConfig())
+        defer { session.close() }
+        var logs: [String] = []
+        var errors: [String] = []
+        session.events.log = { logs.append($0) }
+        session.events.error = { errors.append($0.code) }
+
+        for outage in 1...2 {
+            let c = session.newCapturer()
+            session.capturer = c
+            session.captureStopped(c)
+            #expect(session.captureRestart != nil && session.captureRestarts == 1)
+            #expect(logs.last == "capture: stopped by the system; restarting in 1 s")
+
+            // Advance the scheduled attempts without starting a real stream.
+            for attempt in 1...7 {
+                session.cancelCaptureRestart()
+                session.captureStartFailed(c, error: Self.gone, permitted: true)
+                #expect(session.captureRestart != nil)
+                #expect(errors.count == (attempt < 6 ? outage - 1 : outage))
+            }
+            session.cancelCaptureRestart()
+            session.captureRecovered()
+            #expect(session.captureRestarts == 0)
+        }
+        #expect(errors == ["capture_start", "capture_start"])
+    }
+
     @Test func ownStopIsNotRestarted() {
         let session = ClientSession(config: SessionConfig())
         let c = session.newCapturer()
