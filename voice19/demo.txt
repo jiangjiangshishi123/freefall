@@ -1,0 +1,28 @@
+Identical 16-bit stereo samples under ordinary and extensible PCM headers
+Temporary WAV files, no real recording or service. Python 3.12 and 3.13 are controls.
+
+Main d39501b3 | Python 3.11 fails to read the extensible recording
+
+3.11.18 PCM16 standard 3840 mono bytes
+3.11.18 PCM16 extensible Error: unknown format: 65534
+3.12.15 PCM16 standard 3840 mono bytes
+3.12.15 PCM16 extensible 3840 mono bytes
+3.13.2 PCM16 standard 3840 mono bytes
+3.13.2 PCM16 extensible 3840 mono bytes
+
+Python 3.11 | PCM identity, voice delivery, malformed headers and bounded format reads
+E   wave.Error: unknown format: 65534
+12 failed, 13 passed in 0.28s
+
+PR 5f702aa3 | All three versions return the same complete samples
+
+3.11.18 PCM16 standard 3840 mono bytes
+3.11.18 PCM16 extensible 3840 mono bytes
+3.12.15 PCM16 standard 3840 mono bytes
+3.12.15 PCM16 extensible 3840 mono bytes
+3.13.2 PCM16 standard 3840 mono bytes
+3.13.2 PCM16 extensible 3840 mono bytes
+
+Python 3.11 | PCM identity, voice delivery, malformed headers and bounded format reads
+25 passed in 0.32s
+Only the 3.11 format handler changes. Newer versions use the native wave reader.
