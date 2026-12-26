@@ -89,6 +89,9 @@ struct HistoryView: View {
                         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
                 }
+                if state.persistsHistory && HistoryStore.enabled {
+                    GuideAnswers(task: t, records: state.tasks)
+                }
                 legend
                 VStack(spacing: 0) {
                     ForEach(Array(t.steps.enumerated()), id: \.1.id) { i, s in

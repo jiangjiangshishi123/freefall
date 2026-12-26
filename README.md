@@ -373,6 +373,8 @@ The companion shows what Freefall is doing at a glance:
 
 In Background mode, Freefall checks that Cmd+A selected the entire text field before replacing its contents.
 
+To revisit a written Guide answer, open a completed task in History and choose **Read Guide answer**. This shows the text of an accepted answer card already in that record. **Hide Guide answer** collapses it. Viewing an answer does not replay the task or copy its log.
+
 Background mode is tested end to end against `FixtureApp`, a small test app in the package: Freefall typed into its search field and pressed Search, the result label read back "Results for Jev" through Accessibility, and the frontmost app stayed the same.
 
 For scripts and CI there is a headless client with the same stack and no UI:
