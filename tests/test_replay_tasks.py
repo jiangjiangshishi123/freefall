@@ -190,3 +190,38 @@ def test_task_options_are_positive_and_exclusive(options):
     with pytest.raises(SystemExit) as exc:
         main(["replay", *options])
     assert exc.value.code == 2
+
+
+def test_task_selection_uses_the_configured_directory_when_no_path_is_given(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("FREEFALL_RUNS_DIR", str(tmp_path / "history"))
+    (tmp_path / "history").mkdir()
+    write(tmp_path / "history" / "sample.jsonl", *task(9, "chosen"), *task(10, "other"))
+    assert main(["replay", "--task-id", "9"]) == 0
+    output = capsys.readouterr().out
+    assert "chosen" in output and "other" not in output
+
+
+def test_selected_rows_release_unused_turn_context_before_the_next_record(tmp_path, monkeypatch, capsys):
+    import weakref
+
+    from freefall import telemetry
+
+    class Context:
+        pass
+
+    def records(_path):
+        yield {"type": "task_start", "task_id": 7}
+        held = Context()
+        prior = weakref.ref(held)
+        yield {"type": "turn", "t": 0.1, "turn": 1, "frame_seq": 2, "context": held}
+        del held
+        yield {"type": "turn_done", "text": "text to keep"}
+        assert prior() is None
+        yield {"type": "run_done", "t": 0.2, "status": "done"}
+
+    monkeypatch.setattr(telemetry, "iter_run", records)
+    for flags in ([], ["--task-id", "7"], ["--task-index", "1"], ["--list-tasks"]):
+        assert main(["replay", str(tmp_path / "unused.jsonl"), *flags]) == 0
+        output = capsys.readouterr().out
+        assert ("text to keep" in output) == (flags != ["--list-tasks"])

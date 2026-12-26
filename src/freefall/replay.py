@@ -6,6 +6,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from .clock import ActionTiming, timing_header
+
 MODES = {"dry-run", "guide", "background", "drive", "live"}
 OUTCOMES = {"done", "asked", "stopped", "error", "timeout", "max_turns", "stuck", "unverified"}
 
@@ -24,12 +26,43 @@ def _known(value: Any, choices: set[str]) -> str:
 
 
 @dataclass
+class ReplayRows:
+    """Keep printable rows only. A bad later record must still suppress all output."""
+
+    lines: list[str] = field(default_factory=list)
+    timings: list[str] = field(default_factory=list)
+
+    def add(self, event: dict[str, Any]) -> None:
+        kind = event["type"]
+        if kind == "session":
+            self.lines.append(
+                f"session: provider={event.get('provider')} decider={event.get('decider')} live={event.get('live')}"
+            )
+        elif kind == "turn":
+            self.lines.append(f"[{event['t']:7.3f}] turn {event['turn']} frame #{event['frame_seq']}")
+        elif kind == "turn_done":
+            self.lines.extend(f"           | {line}" for line in (event.get("text") or "").splitlines() if line.strip())
+        elif kind == "timing":
+            self.timings.append(
+                ActionTiming(**{k: event.get(k) for k in ActionTiming.__dataclass_fields__}).table_row()
+            )
+        elif kind == "run_done":
+            self.lines.append(f"[{event['t']:7.3f}] {event['status']}: {event.get('summary', '')}")
+
+    def flush_timings(self) -> None:
+        if self.timings:
+            self.lines.append("\n" + timing_header())
+            self.lines.extend(self.timings)
+            self.timings.clear()
+
+
+@dataclass
 class RecordedTask:
     index: int
     task_id: int | None
     mode: str
     status: str = "incomplete"
-    events: list[dict[str, Any]] = field(default_factory=list)
+    output: ReplayRows = field(default_factory=ReplayRows)
 
     @classmethod
     def start(cls, index: int, event: dict[str, Any]) -> RecordedTask:
@@ -74,7 +107,7 @@ def select_tasks(events: Iterable[dict[str, Any]], task_id: int | None, task_ind
             if "task_id" in event and (current.task_id is None or _id(event["task_id"]) != current.task_id):
                 continue
             if not listing and kind in {"turn", "turn_done", "timing", "run_done"}:
-                current.events.append(event)
+                current.output.add(event)
             if kind == "run_done":
                 current.status = _known(event.get("status"), OUTCOMES)
                 current = None
