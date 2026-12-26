@@ -621,12 +621,10 @@ class Session:
         # consent question and first frame (public #2555). The Mac app has its
         # own key screen. Report the variable name, never its value.
         startup = {}
-        if platform in ("windows", "linux"):
-            load_task_modules()  # MissingKey
-            try:
-                self.require_key(self.cfg.provider)
-            except MissingKey as exc:
-                startup["missing_key_env"] = exc.env
+        # A hint only needs the variable name. Loading the dispatcher for
+        # MissingKey here can use up the client's wait for session.created.
+        if platform in ("windows", "linux") and (missing := self._missing_key(self.cfg.provider)):
+            startup["missing_key_env"] = missing[1]
         await self.emit(
             "session.created",
             **startup,
@@ -1327,14 +1325,21 @@ class Session:
         if self.turn_busy():
             raise ValueError("busy, stop the active task first")
 
-    def require_key(self, spec):
-        """Raise MissingKey when `spec` needs an API key that is not set."""
+    def _missing_key(self, spec: str) -> tuple[str, str] | None:
+        """The vendor and environment variable of a missing key, if any."""
         from ..cli import _key_vendor
 
         vendor = _key_vendor(spec)
         if vendor is not None and self.cfg.api_key(vendor) is None:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
-            raise MissingKey(vendor, envs[0], self.platform)
+            return vendor, envs[0]
+        return None
+
+    def require_key(self, spec):
+        """Raise MissingKey when `spec` needs an API key that is not set."""
+        if missing := self._missing_key(spec):
+            vendor, env = missing
+            raise MissingKey(vendor, env, self.platform)
 
     async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, carry=None):
         """user=True only for tasks the user started in the app (typed, spoken,

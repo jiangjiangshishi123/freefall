@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from freefall import audio, brain, capture, safety
 from freefall.audio import languages, local_speech, stt
 from freefall.server import dispatch
@@ -94,6 +96,35 @@ def test_session_created_goes_out_before_the_task_path_and_the_first_request_aft
         "print(json.dumps(asyncio.run(run())))\n"
     )
     assert got == {"before": False, "after": [], "loaded": True}
+
+
+@pytest.mark.parametrize("platform", ["windows", "linux"])
+def test_the_key_hint_reaches_the_client_before_task_imports(platform):
+    # Observe the send itself. By the time a peer on this event loop reads
+    # the welcome frame, the synchronous imports may have finished.
+    got = fresh(
+        "import asyncio, json, sys, tempfile\n"
+        "from freefall.config import Config\n"
+        "from freefall.server import session\n"
+        "seen = {}\n"
+        "class Peer:\n"
+        "    async def send(self, text):\n"
+        "        event = json.loads(text)\n"
+        "        if event['type'] == 'session.created':\n"
+        "            seen['hint'] = event['data'].get('missing_key_env')\n"
+        "            seen['dispatch_at_send'] = 'freefall.server.dispatch' in sys.modules\n"
+        "with tempfile.TemporaryDirectory() as path:\n"
+        "    cfg = Config(provider='openrouter:test', decider='fake', stt='fake:search', data_dir=path)\n"
+        "    cfg.api_key = lambda vendor: None\n"
+        "    s = session.Session(cfg, Peer(), defer_task_path=True)\n"
+        "    try:\n"
+        f"        asyncio.run(s.create(dict(platform={platform!r}, mode='dry-run', modes=['dry-run'])))\n"
+        "        seen['ready_for_request'] = session._task_path_loaded\n"
+        "    finally:\n"
+        "        s.tasks.close()\n"
+        "print(json.dumps(seen))\n"
+    )
+    assert got == {"hint": "OPENROUTER_API_KEY", "dispatch_at_send": False, "ready_for_request": True}
 
 
 def test_a_stand_in_set_before_the_load_stays():
