@@ -1,0 +1,30 @@
+Main a85dec96 | Does the first request still contain the negation?
+Mandarin markers   A = Read the title    B = Do not click
+Synthetic PCM at 24 kHz. No live speech model or desktop action.
+
+Six 560 ms pauses (20/30/40 ms chunks, early STT on/off) + one follow-up check
+Original base 30085234   7 failed in 0.60s
+Current main  a85dec96   7 failed in 0.68s
+
+Isolate the pause with no partial decisions. Shift the packet alignment.
+zh    gap 560 ms | together  0/18 | separate 18/18
+zh    gap 600 ms | together  0/18 | separate 18/18
+zh    gap 640 ms | together  0/18 | separate 18/18
+auto  gap 560 ms | together  0/18 | separate 18/18
+en-US gap 560 ms | together  0/18 | separate 18/18
+
+PR 4cc85a3b | Same tests, byte-identical file on every revision
+Original head 4cc85a3b   7 passed in 0.30s
+Combined tree e3f44a90   7 passed in 0.61s
+
+Combined tree. Only explicit zh changes the behavior.
+zh    gap 560 ms | together 18/18 | separate  0/18
+zh    gap 600 ms | together 12/18 | separate  6/18
+zh    gap 640 ms | together  0/18 | separate 18/18
+auto  gap 560 ms | together  0/18 | separate 18/18
+en-US gap 560 ms | together  0/18 | separate 18/18
+
+At exactly 600 ms, alignment still matters. The 640 ms controls separate.
+$ pytest -q tests/test_voice_mandarin.py  (combined tree)
+.................                                                                               [100%]
+17 passed in 1.11s
