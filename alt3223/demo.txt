@@ -1,0 +1,37 @@
+Main d39501b3 | Opposite stereo channels cancel the request
+Issue #3218 | Synthetic speech fixtures and a counting recognizer. No audio playback or service.
+
+en mono pair samples sent to stub STT [35001]
+en opposite polarity samples sent to stub STT []
+en right only samples sent to stub STT [35001]
+fr mono pair samples sent to stub STT [27084]
+fr opposite polarity samples sent to stub STT []
+fr right only samples sent to stub STT [27084]
+ar mono pair samples sent to stub STT [52011]
+ar opposite polarity samples sent to stub STT []
+ar right only samples sent to stub STT [52011]
+
+Regression tests for polarity, near silence, channel energy, mixing and bad files
+17 failed, 18 passed in 0.61s
+
+PR revision | One choice for the whole recording, without a new flag
+en mono pair samples sent to stub STT [35001]
+en opposite polarity samples sent to stub STT [35001]
+en right only samples sent to stub STT [35001]
+fr mono pair samples sent to stub STT [27084]
+fr opposite polarity samples sent to stub STT [27084]
+fr right only samples sent to stub STT [27084]
+ar mono pair samples sent to stub STT [52011]
+ar opposite polarity samples sent to stub STT [52011]
+ar right only samples sent to stub STT [52011]
+
+Regression tests for polarity, near silence, channel energy, mixing and bad files
+35 passed in 0.60s
+
+Additional controls | Verify every block against a single expected track or the original mix
+ordinary with reversed patches  |  en=mix fr=mix ar=mix
+opposition with silent ends  |  en=left fr=left ar=left
+opposition with faint noise  |  en=right fr=right ar=right
+audible common background  |  en=mix fr=mix ar=mix
+one audible block  |  en=mix fr=mix ar=mix
+Verified 15 recordings and 1285 blocks byte-for-byte
