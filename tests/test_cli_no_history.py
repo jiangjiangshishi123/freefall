@@ -1,6 +1,5 @@
 """A one-off CLI run need not share task context or leave a replay behind."""
 
-import asyncio
 from contextlib import closing
 
 import pytest
@@ -27,7 +26,7 @@ def setup_run(monkeypatch, tmp_path, script):
 
 
 def test_no_history_isolates_prior_requests_before_the_first_turn(monkeypatch, tmp_path):
-    cfg, planner = setup_run(monkeypatch, tmp_path, ['note "session note"\n', 'done "ok"\n'])
+    _, planner = setup_run(monkeypatch, tmp_path, ['note "session note"\n', 'done "ok"\n'])
     path = tmp_path / "data" / "tasks.sqlite"
     with closing(TaskStore(path)) as old:
         old.add("earlier customer")
@@ -37,7 +36,8 @@ def test_no_history_isolates_prior_requests_before_the_first_turn(monkeypatch, t
     # Exercise the history policy independently of whether the CLI exposes the flag.
     args = cli.build_parser().parse_args(["run", "--no-tap", "--text", "one-off request"])
     args.no_history = True
-    assert asyncio.run(cli._run_async(args, cfg)) == 0
+    # Let the command validate and prepare the request before the async loop.
+    assert cli.cmd_run(args) == 0
     first, second = [call["messages"][-1].content for call in planner.calls]
     assert "earlier customer" not in first
     assert "one-off request" in first
