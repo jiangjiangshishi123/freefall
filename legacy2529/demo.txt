@@ -1,0 +1,31 @@
+Main a85dec96 | Stale input transcripts can overwrite the latest caption
+A is the earlier item. B is the latest. Synthetic socket, actual adapter and LiveAgent.
+
+A final before B ['New ', 'New Old', 'Old.', 'request', 'New request.']
+A final after B  ['New ', 'New Old', 'New Oldrequest', 'New request.', 'Old.']
+Clean caption sequences 0 / 2
+Three utterances | only newest emitted 0 / 18 | last correct 6 / 18
+Single stream, twelve rounds | emitted 60 expected 36 exact False
+Compatibility | unknown and missing IDs kept, Qwen unchanged, fresh stream isolated
+Bounded history, 65 announced IDs ['Evicted', 'Older', 'Current']
+
+$ pytest -q tests/proof_2529.py -k openai_late_transcription
+E     At index 1 diff: ('New Old', False) != ('New request', False)
+FAILED tests/proof_2529.py::test_openai_late_transcription_does_not_replace_the_current_caption - As...
+FAILED tests/proof_2529.py::test_openai_late_transcription_only_drops_known_older_items - AssertionE...
+2 failed, 72 deselected in 6.07s
+
+PR 68ceb0d5 on the same main | Only the current caption is emitted
+Replay all six completion orders in English, French and Chinese.
+
+A final before B ['New ', 'New request', 'New request.']
+A final after B  ['New ', 'New request', 'New request.']
+Clean caption sequences 2 / 2
+Three utterances | only newest emitted 18 / 18 | last correct 18 / 18
+Single stream, twelve rounds | emitted 36 expected 36 exact True
+Compatibility | unknown and missing IDs kept, Qwen unchanged, fresh stream isolated
+Bounded history, 65 announced IDs ['Evicted', 'Current']
+
+$ pytest -q tests/proof_2529.py -k openai_late_transcription
+2 passed, 72 deselected in 5.27s
+Other adapter events and Qwen control matched. No provider connection.

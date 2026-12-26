@@ -1,0 +1,30 @@
+Main a85dec96 | In-memory MCP, three desired tasks, 40 other tasks
+freefall_task_statuses unavailable. Existing one-call option:
+$ freefall_tasks()
+Requested IDs [41, 42, 43]   |  Returned rows 43
+Unrelated rows 40
+Titles 43   |  Note lists 43
+SQL reads 44
+Result bytes 5470
+ID 41 done completed
+ID 42 done needs_input
+ID 43 stopped stopped
+
+$ pytest tests/test_mcp_task_statuses.py   (excerpt)
+Unknown tool: freefall_task_statuses
+5 failed in 2.61s
+
+PR 08755b7c | Same session fixture, bounded status query
+$ freefall_task_statuses(ids=[41,42,43])
+Requested IDs [41, 42, 43]   |  Returned rows 3
+Unrelated rows 0
+Titles 0   |  Note lists 0
+SQL reads 1
+Result bytes 160
+ID 41 done completed
+ID 42 done needs_input
+ID 43 stopped stopped
+
+$ pytest tests/test_mcp_task_statuses.py
+.....                                                                                           [100%]
+5 passed in 2.40s
