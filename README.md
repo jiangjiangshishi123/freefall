@@ -375,6 +375,8 @@ In Background mode, Freefall checks that Cmd+A selected the entire text field be
 
 Background mode is tested end to end against `FixtureApp`, a small test app in the package: Freefall typed into its search field and pressed Search, the result label read back "Results for Jev" through Accessibility, and the frontmost app stayed the same.
 
+When **Insert** would prepare different text, **Preview Insert** in the Mac answer card shows the single line Freefall prepares, up to 2,000 Unicode code points. The preview types nothing. **Copy** keeps the full answer, including line breaks.
+
 For scripts and CI there is a headless client with the same stack and no UI:
 
 ```bash

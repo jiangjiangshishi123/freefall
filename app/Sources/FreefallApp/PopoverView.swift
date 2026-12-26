@@ -291,6 +291,9 @@ struct PopoverView: View {
                 Spacer()
                 if let note = state.answerNote { Text(note).font(T.caption).foregroundStyle(P.ink2) }
             }
+            if !state.answerIsProblem, let preview = InsertPreview(text) {
+                preview.id(text)
+            }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
