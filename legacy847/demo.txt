@@ -1,0 +1,26 @@
+Before | Opposite finite latency changes must have a finite midpoint
+Main a85dec96 does not contain this tool. The red test uses its earlier revision.
+Earlier revision 9001ca47 | Same test file as the current PR
+Opposite deltas on two matched samples. Expected midpoint 0.
+Matched 2 | midpoint inf | finite False
+Keep one timeout in a five-trial control. Paired times 4 | total trials 5
+
+$ pytest -q -k test_opposite_latency_changes_keep_a_finite_midpoint
+E   assert (2 == 2 and inf == 0)
+1 failed in 1.13s
+
+PR 5529b09c   |   Same synthetic inputs and regression test
+Opposite deltas on two matched samples. Expected midpoint 0.
+Matched 2 | midpoint 0.0 | finite True
+Keep one timeout in a five-trial control. Paired times 4 | total trials 5
+.                                                                                               [100%]
+1 passed in 1.23s
+
+$ pytest -q tests/test_bench_compare.py
+PR alone
+.........................................................................................       [100%]
+89 passed in 1.55s
+Local combination with a85dec96   |   tree 06260bc4
+.........................................................................................       [100%]
+89 passed in 2.91s
+E   ImportError: cannot import name 'bench_compare' from 'scripts'

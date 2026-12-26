@@ -1,0 +1,24 @@
+Before | Finite observations must produce a valid report
+Main a85dec96 does not contain this tool. The red test uses its earlier revision.
+Earlier revision e187a150 | Same test file as the current PR
+Two equal finite measurements. Both should stay in the report.
+Timed 2 | median inf | finite False
+
+$ pytest -q -k test_finite_latency_samples_keep_the_report_finite
+E   assert (2 == 2 and inf == 1e+308)
+1 failed in 0.76s
+
+PR 23d59602   |   Same synthetic inputs and regression test
+Two equal finite measurements. Both should stay in the report.
+Timed 2 | median 1e+308 | finite True
+.                                                                                               [100%]
+1 passed in 0.92s
+
+$ pytest -q tests/test_bench_decider.py
+PR alone
+....................                                                                            [100%]
+20 passed in 1.01s
+Local combination with a85dec96   |   tree fc4999bc
+....................                                                                            [100%]
+20 passed in 1.88s
+E   ImportError: cannot import name 'bench_decider' from 'scripts'

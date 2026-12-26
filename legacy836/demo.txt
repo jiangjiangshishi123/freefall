@@ -1,0 +1,26 @@
+Before | Keep the fixture host independent of provider settings
+Main a85dec96 does not contain this tool. The red test uses its earlier revision.
+Earlier revision 5b7a5192 | Same test file as the current PR
+Hosts seen in MockTransport: {'chat.invalid': 6, '127.0.0.1': 25, 'gemini.invalid': 13}
+Real outbound requests: 0
+Adapter fixture summary: {'passed': 48, 'failed': 0, 'not_applicable': 2}
+
+$ pytest -q -k test_vendor_endpoints_do_not_change_the_fixture_host
+E   AssertionError: assert ['chat.invali...invalid', ...] == ['127.0.0.1',...7.0.0.1', ...]
+1 failed in 1.20s
+
+PR 4b7a25bc   |   Same synthetic inputs and regression test
+Hosts seen in MockTransport: {'127.0.0.1': 44}
+Real outbound requests: 0
+Adapter fixture summary: {'passed': 48, 'failed': 0, 'not_applicable': 2}
+.                                                                                               [100%]
+1 passed in 0.91s
+
+$ pytest -q tests/test_bench_provider.py
+PR alone
+.................                                                                               [100%]
+17 passed in 1.77s
+Local combination with a85dec96   |   tree 6ef8f742
+.................                                                                               [100%]
+17 passed in 1.65s
+E   ImportError: cannot import name 'bench_provider' from 'scripts'

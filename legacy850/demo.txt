@@ -1,0 +1,29 @@
+Before | Compare the answer with the label seen at the start
+Main a85dec96 does not contain this tool. The red test uses its earlier revision.
+Earlier revision 9436e444 | Same test file as the current PR
+en | Results for Jev    | wrong_state | false completion True
+en | No search yet      | passed | false completion False
+zh | Results for Jev    | wrong_state | false completion True
+zh | No search yet      | passed | false completion False
+
+$ pytest -q -k test_read_the_label_after_a_search
+E   AssertionError: assert ('wrong_state' == 'passed'
+E   AssertionError: assert ('wrong_state' == 'passed'
+2 failed in 0.92s
+
+PR 6b1ea988   |   Same synthetic inputs and regression test
+en | Results for Jev    | passed | false completion False
+en | No search yet      | wrong_state | false completion True
+zh | Results for Jev    | passed | false completion False
+zh | No search yet      | wrong_state | false completion True
+..                                                                                              [100%]
+2 passed in 0.35s
+
+$ pytest -q tests/test_bench_tasks.py
+PR alone
+....................................                                                            [100%]
+36 passed in 0.60s
+Local combination with a85dec96   |   tree a310091d
+....................................                                                            [100%]
+36 passed in 1.71s
+E   ImportError: cannot import name 'bench_tasks' from 'scripts'

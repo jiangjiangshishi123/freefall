@@ -1,0 +1,34 @@
+Before | Plans with extra events must fail
+Main a85dec96 does not contain this tool. The red test uses its earlier revision.
+Earlier revision 14b59ea5 | Same test file as the current PR
+find      planned: passed     plus move 200 150          passed
+replace   planned: passed     plus scroll 200 150 0 40   passed
+single    planned: passed     plus scroll 200 150 0 40   passed
+drag      planned: passed     plus scroll 200 150 0 40   passed
+scroll    planned: passed     plus wait 50               passed
+
+$ pytest -q -k test_expected_events_cannot_hide_an_unrelated_event
+E   AssertionError: assert 'passed' == 'unexpected_input'
+E   AssertionError: assert 'passed' == 'unexpected_input'
+E   AssertionError: assert 'passed' == 'unexpected_input'
+E   AssertionError: assert 'passed' == 'unexpected_input'
+E   AssertionError: assert 'passed' == 'unexpected_input'
+5 failed in 1.28s
+
+PR 95362c04   |   Same synthetic inputs and regression test
+find      planned: passed     plus move 200 150          unexpected_input
+replace   planned: passed     plus scroll 200 150 0 40   unexpected_input
+single    planned: passed     plus scroll 200 150 0 40   unexpected_input
+drag      planned: passed     plus scroll 200 150 0 40   unexpected_input
+scroll    planned: passed     plus wait 50               unexpected_input
+.....                                                                                           [100%]
+5 passed in 0.78s
+
+$ pytest -q tests/test_bench_clients.py
+PR alone
+.........................                                                                       [100%]
+25 passed in 1.43s
+Local combination with a85dec96   |   tree 23bc57e7
+.........................                                                                       [100%]
+25 passed in 1.62s
+E   ImportError: cannot import name 'bench_clients' from 'scripts'

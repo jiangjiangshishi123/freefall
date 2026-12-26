@@ -1,0 +1,29 @@
+Before | A late retry cannot extend a finished trial
+Main a85dec96 does not contain this tool. The red test uses its earlier revision.
+Earlier revision 3f7415a4 | Same test file as the current PR
+cancelled | original 100 ms | with late retry 600 ms
+  outcome invalid | attempts 2 | effects 1
+completed | original 350 ms | with late retry 600 ms
+  outcome invalid | attempts 3 | effects 1
+
+$ pytest -q -k test_retry_after_terminal_does_not_extend_the_trial
+E   assert (600 == 100)
+E   assert (600 == 350)
+2 failed in 0.81s
+
+PR 9df0070a   |   Same synthetic inputs and regression test
+cancelled | original 100 ms | with late retry 100 ms
+  outcome invalid | attempts 1 | effects 1
+completed | original 350 ms | with late retry 350 ms
+  outcome invalid | attempts 2 | effects 1
+..                                                                                              [100%]
+2 passed in 1.02s
+
+$ pytest -q tests/test_bench_faults.py
+PR alone
+..........................................................                                      [100%]
+58 passed in 1.74s
+Local combination with a85dec96   |   tree 8e023824
+..........................................................                                      [100%]
+58 passed in 2.31s
+E   ImportError: cannot import name 'bench_faults' from 'scripts'

@@ -1,0 +1,27 @@
+Before | Checkpoints must remember each completed note
+Main a85dec96 does not contain this tool. The red test uses its earlier revision.
+Earlier revision 34c94ff3 | Same test file as the current PR
+ 5 turns   | completed notes  0   | remaining events 3   | elapsed 300 ms
+15 turns   | completed notes  0   | remaining events 3   | elapsed 300 ms
+30 turns   | completed notes  0   | remaining events 3   | elapsed 300 ms
+
+$ pytest -q -k test_checkpoint_histories_grow_but_only_the_remaining_events_are_timed
+E   assert (0 == 5)
+1 failed in 0.63s
+
+PR 7d6a0533   |   Same synthetic inputs and regression test
+ 5 turns   | completed notes  5   | remaining events 3   | elapsed 300 ms
+15 turns   | completed notes 15   | remaining events 3   | elapsed 300 ms
+30 turns   | completed notes 30   | remaining events 3   | elapsed 300 ms
+Repeated a completed note: ['duplicate_step', 'wrong_progress']
+.                                                                                               [100%]
+1 passed in 0.75s
+
+$ pytest -q tests/test_bench_sessions.py
+PR alone
+.................                                                                               [100%]
+17 passed in 1.01s
+Local combination with a85dec96   |   tree 54e0689a
+.................                                                                               [100%]
+17 passed in 1.33s
+E   ImportError: cannot import name 'bench_sessions' from 'scripts'

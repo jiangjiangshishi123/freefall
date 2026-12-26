@@ -1,0 +1,28 @@
+Before | A moving target retains an identity independent of its slot
+Main a85dec96 does not contain this tool. The red test uses its earlier revision.
+Earlier revision afd837c9 | Same test file as the current PR
+Moved controls 24
+One identity across start, move and both attempts 0 / 24
+First trial slots (before / after) 4 5
+Recorded target identities [None, None, None, None]
+
+$ pytest -q -k test_movement_changes_the_slot_but_keeps_the_target
+E   KeyError: 'targetId'
+1 failed in 0.88s
+
+PR 42857125   |   Same synthetic inputs and regression test
+Moved controls 24
+One identity across start, move and both attempts 24 / 24
+First trial slots (before / after) 4 5
+Recorded target identities ['old', 'old', 'old', 'old']
+.                                                                                               [100%]
+1 passed in 0.75s
+
+$ pytest -q tests/test_bench_reaction.py
+PR alone
+.....................................                                                           [100%]
+37 passed in 0.93s
+Local combination with a85dec96   |   tree 9919772e
+.....................................                                                           [100%]
+37 passed in 1.83s
+E   ImportError: cannot import name 'bench_reaction' from 'scripts'

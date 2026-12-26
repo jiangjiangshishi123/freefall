@@ -1,0 +1,23 @@
+Before | Score serial observations without inventing call IDs
+Main a85dec96 does not contain this tool. The red test uses its earlier revision.
+Earlier revision 11e63a77 | Same test file as the current PR
+A serial trace has no asynchronous event array. Missing field 'events'
+
+$ pytest -q -k test_strictly_serial_tools_use_position_only
+E   KeyError: 'events'
+1 failed in 2.52s
+
+PR ab9aa28d   |   Same synthetic inputs and regression test
+Two serial lookups, R1 then R2   | correlation position_only | passed True
+Same lookups, R2 then R1        | passed False | errors ['wrong_arguments']
+.                                                                                               [100%]
+1 passed in 3.24s
+
+$ pytest -q tests/test_bench_tools.py
+PR alone
+....................................................................                            [100%]
+68 passed in 3.59s
+Local combination with a85dec96   |   tree 585bfa38
+....................................................................                            [100%]
+68 passed in 4.06s
+E   ImportError: cannot import name 'bench_tools' from 'scripts'
