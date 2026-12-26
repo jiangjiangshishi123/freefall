@@ -1,0 +1,24 @@
+Main 97ea463f | One running session and the same synthetic recording
+The test recognizer reads a two-word vocabulary at startup. No live model or task execution.
+
+initial       disk='edit title' task='edit title' loads=1
+repaired      disk='read title' task='edit title' loads=1
+unchanged     disk='read title' task='edit title' loads=1
+removed       disk=None         task='edit title' loads=1
+reinstalled   disk='read title' task='edit title' loads=1
+
+Same cases for repair, removal, concurrent changes, errors and unchanged files
+E   AssertionError: Expected mock to not have been awaited. Awaited 1 times.
+15 failed, 3 passed in 1.59s
+
+PR 1ed9b466 | Refresh after a repair. Reject the removed model. Reuse unchanged files.
+
+initial       disk='edit title' task='edit title' loads=1
+repaired      disk='read title' task='read title' loads=2
+unchanged     disk='read title' task='read title' loads=2
+removed       disk=None         task=None         loads=2
+reinstalled   disk='read title' task='read title' loads=3
+
+Same cases for repair, removal, concurrent changes, errors and unchanged files
+18 passed in 0.87s
+File metadata is a change signal only. This demo does not authenticate the files.
