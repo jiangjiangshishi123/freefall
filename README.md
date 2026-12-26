@@ -612,6 +612,8 @@ Replace the example URL with your gateway URL; for a gateway on another host, us
 
 **What does `network (cache write failed)` mean in `freefall models`?** The list is fresh, but Freefall could not save it for offline use. Check that the `catalog` folder under your configured `data_dir` is writable, then retry with `--refresh`.
 
+**How much space does a speech model need?** For a first install, Freefall checks the drive containing the model folder against the total size of the missing files. When a file has the wrong size, its replacement must fit while the old file is still present. The installer reports a minimum shortfall when it can. File verification, temporary copies and changes in free space can affect how much room the install ultimately needs.
+
 **Are the GitHub stars real?** We never buy stars and never use bots to star, follow or comment.
 
 **Do I need Xcode?** No. The Command Line Tools build and test everything.

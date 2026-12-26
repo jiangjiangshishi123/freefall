@@ -215,6 +215,39 @@ def model_dir(spec: str) -> Path:
     return models_root() / MODELS[spec].folder
 
 
+def _check_install_space(spec: str, folder: Path, remaining: list[str]) -> None:
+    """Check the minimum space needed before the next replacement could free space."""
+    needed = 0
+    for name in remaining:
+        size = MODELS[spec].files[name][1]
+        try:
+            info = (folder / name).lstat()
+        except FileNotFoundError:
+            needed += size
+            continue
+        except OSError:
+            break  # leave uncertain cases to the installer
+        if not stat.S_ISREG(info.st_mode):
+            break
+        if info.st_size != size:
+            # The entire temporary file must fit alongside the old one.
+            # Recheck after replacement instead of guessing the space it releases.
+            needed += size
+            break
+        # A same-size file might be reusable. Its hash is checked during install.
+    if not needed:
+        return
+    try:
+        free = shutil.disk_usage(folder).free
+    except OSError:
+        return  # a volume that cannot report free space may still accept writes
+    if 0 <= free < needed:
+        raise LocalSpeechError(
+            f"Not enough disk space for {spec}. At least {needed:,} bytes needed, {free:,} bytes free. "
+            f"Free at least {needed - free:,} more bytes on the model volume and retry."
+        )
+
+
 def other_copies() -> list[Path]:
     """Model folders of another app that may hold the same files (Handy)."""
     return [Path.home() / "Library/Application Support/com.pais.handy/models"] if sys.platform == "darwin" else []
@@ -331,7 +364,10 @@ def install(
     if copies is not None:
         copies = tuple(copies)  # read for every file, so a one-shot iterator must not run out
     try:
-        for name, (remote, size, sha) in model.files.items():
+        names = list(model.files)
+        for index, name in enumerate(names):
+            _check_install_space(spec, folder, names[index:])
+            remote, size, sha = model.files[name]
             target = folder / name
 
             # The helper runs within this iteration with these file values.
