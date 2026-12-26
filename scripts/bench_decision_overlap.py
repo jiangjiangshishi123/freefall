@@ -146,7 +146,9 @@ class Judge(FakeDecider):
         self.end: int | None = None
 
     async def decide(self, questions, **kwargs):
-        if self.started.is_set() or [q.name for q in questions] != ["step_done"]:
+        # The early check can share its request with the act-or-wait
+        # questions. Time that request once, but change only step_done.
+        if self.started.is_set() or not any(q.name == "step_done" for q in questions):
             return await super().decide(questions, **kwargs)
         self.start = perf_counter_ns()
         self.started.set()
@@ -155,8 +157,9 @@ class Judge(FakeDecider):
                 await asyncio.Event().wait()  # The caller cancels while both operations are pending.
             await asyncio.sleep(self.delay_ms / 1000)
             answers = await super().decide(questions, **kwargs)
-            answers[0].probability = self.score
-            self.answer = answers[0].probability
+            done = next(a for a in answers if a.name == "step_done")
+            done.probability = self.score
+            self.answer = done.probability
             return answers
         finally:
             self.end = perf_counter_ns()

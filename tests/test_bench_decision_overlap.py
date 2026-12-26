@@ -68,13 +68,39 @@ def test_trial_scores_the_goal_independently_of_the_done_status(bench, case):
         assert not row["stream_exhausted"] and row["turn2"] != "used"
 
 
+@pytest.mark.parametrize("position", [0, 1, 3])
+def test_only_the_first_completion_question_is_overridden_in_a_mixed_batch(bench, position):
+    from freefall.brain import settle
+    from freefall.decide import base as dq
+
+    async def run():
+        judge = bench.Judge(0.6, 0)
+        others = settle.wait_questions()
+        judge.answers.update({"page_loading": 0.1, "sheet_opening": 0.2, "agent_acting": 0.3})
+        initial = await judge.decide(others)
+        assert not judge.started.is_set()
+        questions = list(others)
+        questions.insert(position, dq.step_done())
+        answers = await judge.decide(questions)
+        assert [a.name for a in answers] == [q.name for q in questions]
+        assert answers.pop(position).probability == judge.answer == 0.6
+        assert [a.probability for a in answers] == [a.probability for a in initial] == [0.1, 0.2, 0.3]
+        span = judge.start, judge.end
+        assert all(t is not None for t in span)
+        final = await judge.decide([dq.step_done()])
+        assert final[0].probability == 0.95
+        assert (judge.start, judge.end) == span and judge.answer == 0.6
+
+    asyncio.run(run())
+
+
 def test_timed_out_early_check_has_no_probability_even_when_the_final_check_succeeds(bench, monkeypatch):
     decide = bench.FakeDecider.decide
     checks = 0
 
     async def fail_once(self, questions, **kwargs):
         nonlocal checks
-        if [q.name for q in questions] == ["step_done"]:
+        if any(q.name == "step_done" for q in questions):
             checks += 1
             if checks == 1:
                 raise TimeoutError
