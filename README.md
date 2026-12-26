@@ -427,6 +427,27 @@ Run `freefall serve` with the app connected and the MCP server drives the app th
 | `ollama:<model>`, `lmstudio:<model>`, `vllm:<model>`, `openai-compatible:<model>` | local or self-hosted servers |
 | `chatgpt:` or `chatgpt:<model>` | your ChatGPT plan, no API key: runs the Codex CLI you installed and signed in with (`codex login`), locked down (no shell, apps, web search or MCP servers, read-only, ephemeral) to one tool that returns command lines. In the app: Settings > Models > Use my ChatGPT plan |
 
+**A server that only accepts JSON completions.** For an `openai-compatible:`
+planner, choose `compatible_response = "json"` in your user config
+(`~/.config/freefall/config.toml`) or a file named by `--config`. Replace
+`my-vision-model` with the model your server offers.
+
+```toml
+provider = "openai-compatible:my-vision-model"
+compatible_response = "json"
+
+[base_urls]
+openai-compatible = "http://127.0.0.1:8000/v1"
+```
+
+This sends `stream=false` without `stream_options` and waits for the whole
+reply before planning any action. The server must return one finished
+assistant text message in an `application/json` response of at most 1 MiB.
+Truncated replies, refusals and tool calls are rejected. The default is
+`"sse"`. Freefall never resends a screenshot to switch formats. Other
+provider names, structured decisions and Live grounding keep their existing
+formats. The ordinary working-directory `freefall.toml` cannot set this option.
+
 Decision models (`--decider`): `openai:gpt-6-luna` (OpenAI Decisions API), `structured:<provider string>` (JSON answers from any provider above), `jev` (TypeSafe), `jev:openrouter:typesafe/jev-1.14` (Jev through OpenRouter's Decisions API, same OpenRouter key as the planner), `nemotron` (NVIDIA Nemotron 3.5 Decision 8B on your own vLLM or SGLang server, no key, text only: frames are not sent, the safety gate keeps its offline check as a floor, a malformed or empty reply asks instead of running, and Live mode's `check` tool and MCP `decide` do not work; `FREEFALL_NEMOTRON_BASE_URL`, default `http://127.0.0.1:8000/v1`), `local` (offline heuristics, used when no key is set).
 
 With `run --voice`, Freefall keeps listening if speech-to-text fails or the decision model cannot tell whether you were addressing it. While waiting for the first request, it reports each kind of failure once and points you to `--stt` or `--decider`.

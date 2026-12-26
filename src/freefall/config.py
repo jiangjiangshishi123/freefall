@@ -123,6 +123,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         # Sent as-is to OpenAI-compatible servers: on a paid endpoint a higher
         # effort bills more reasoning tokens, so a cloned repo may not raise it.
         "reasoning_effort",
+        # A project cannot opt the user's planner into another reply format.
+        "compatible_response",
     }
 )
 
@@ -284,6 +286,8 @@ class Config:
     # "none" to turn thinking off on a server that thinks by default. "" =
     # not sent. OpenRouter, DeepSeek and Vercel never send it.
     reasoning_effort: str = ""
+    # Only the openai-compatible: planner. JSON is a single Chat Completion.
+    compatible_response: str = "sse"
 
     # storage
     runs_dir: str = "runs"
@@ -591,6 +595,8 @@ def load_config(
         _app_provider(cfg, app_provider, "provider" in named)
         named.add("provider")
     cfg.named = frozenset(named)
+    if cfg.compatible_response not in ("sse", "json"):
+        raise ConfigError('compatible_response must be "sse" or "json"')
     # Check the effective value so a valid override can replace a TOML nan or inf.
     for f in fields(cfg):
         value = getattr(cfg, f.name)

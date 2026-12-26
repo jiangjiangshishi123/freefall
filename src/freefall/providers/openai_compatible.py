@@ -1,5 +1,6 @@
-"""OpenAI-compatible Chat Completions streaming: Ollama, LM Studio, vLLM, any
-server that speaks /v1/chat/completions. OpenRouter subclasses this."""
+"""Chat Completions for Ollama, LM Studio, vLLM and compatible servers.
+Streaming is the default. An openai-compatible planner can request one
+complete JSON response. OpenRouter, Vercel and DeepSeek also subclass this."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from urllib.parse import urlsplit
 from ..commands import model_space
 from ..config import _is_loopback
 from ..redact import redact_provider_text
-from ._http import sse_json
+from ._http import completion_json, sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 
 OLLAMA_PORT = 11434
@@ -47,10 +48,47 @@ def build_payload(model: str, messages: list[Message], images: Sequence[Frame], 
     }
 
 
+def _completion_text(reply: dict, timing: StreamTiming) -> str:
+    """Accept exactly one complete assistant message before yielding any line."""
+    if reply.get("error") is not None:
+        raise ProviderError("openai-compatible returned an error instead of a Chat Completion")
+    choices = reply.get("choices")
+    if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
+        raise ProviderError("expected one JSON Chat Completion choice")
+    choice = choices[0]
+    index = choice.get("index", 0)
+    if type(index) is not int or index != 0 or choice.get("delta") is not None:
+        raise ProviderError("expected a single complete choice at index zero")
+    usage = reply.get("usage")
+    if isinstance(usage, dict):
+        prompt, completion = usage.get("prompt_tokens"), usage.get("completion_tokens")
+        if type(prompt) is int and prompt >= 0:
+            timing.input_tokens = prompt
+        if type(completion) is int and completion >= 0:
+            timing.output_tokens = completion
+    if choice.get("finish_reason") == "length":
+        timing.truncated = True
+        raise ProviderError("JSON Chat Completion stopped at the output token limit")
+    message = choice.get("message")
+    if choice.get("finish_reason") != "stop" or not isinstance(message, dict) or message.get("role") != "assistant":
+        raise ProviderError("expected a finished assistant message in the JSON Chat Completion")
+    if (
+        message.get("refusal") not in (None, "")
+        or message.get("tool_calls") not in (None, [])
+        or message.get("function_call") is not None
+    ):
+        raise ProviderError("JSON Chat Completion contains a refusal or tool request")
+    text = message.get("content")
+    if not isinstance(text, str) or not text.strip():
+        raise ProviderError("JSON Chat Completion has no assistant text")
+    return text
+
+
 class OpenAICompatibleProvider:
     supports_images = True
     supports_audio_in = False
     vendor = "openai-compatible"
+    single_json = False
 
     def __init__(
         self,
@@ -84,6 +122,9 @@ class OpenAICompatibleProvider:
 
     def payload(self, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
         p = build_payload(self.model, messages, images, max_tokens)
+        if self.single_json:
+            p["stream"] = False
+            del p["stream_options"]
         if self.think_off:
             p.update(OLLAMA_THINK_OFF)
         elif self.reasoning_effort:
@@ -101,10 +142,27 @@ class OpenAICompatibleProvider:
         if not self.base_url:
             raise ProviderError(f"no base URL for {self.vendor}")
         self.timing = StreamTiming()
+        url = f"{self.base_url}/chat/completions"
+        headers = self.headers()
+        payload = self.payload(messages, images, max_tokens)
+        if self.single_json:
+            reply = await completion_json(
+                url,
+                headers={**headers, "accept": "application/json"},
+                payload=payload,
+                timing=self.timing,
+                base_url=self.base_url,
+                model_spec=self.name,
+            )
+            text = _completion_text(reply, self.timing)
+            self.timing.mark_token()
+            self.timing.mark_done()
+            yield text
+            return
         async for ev in sse_json(
-            f"{self.base_url}/chat/completions",
-            headers=self.headers(),
-            payload=self.payload(messages, images, max_tokens),
+            url,
+            headers=headers,
+            payload=payload,
             timing=self.timing,
             base_url=self.base_url,
             model_spec=self.name,

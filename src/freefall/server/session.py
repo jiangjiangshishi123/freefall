@@ -26,7 +26,7 @@ from ..capture.ring import FrameRing
 from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
 from ..decide import Question, get_decider
-from ..providers import get_provider
+from ..providers import configure_planner, get_provider
 from ..redact import error_text, redact
 from ..safety.acting import AgentActing, LockUnavailable
 from ..safety import egress
@@ -1229,8 +1229,11 @@ class Session:
         sink = WireSink(self, scripted=planning and scripted(provider or cfg.provider))
         sync_held(sink.held, self.state.get("held", []))
         guide = self.mode == "guide"
+        planner = model or get_provider(provider or cfg.provider, cfg)
+        if planning and model is None:
+            planner = configure_planner(planner, cfg)
         b = SessionBrain(
-            provider=model or get_provider(provider or cfg.provider, cfg),
+            provider=planner,
             decider=decision,
             ring=self.ring,
             executor=sink,

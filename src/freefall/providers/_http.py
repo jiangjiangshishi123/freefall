@@ -201,6 +201,58 @@ def model_not_found_hint(model_spec: str) -> str:
     )
 
 
+def _status_error(url: str, resp: httpx.Response, body: bytes, model_spec: str) -> ProviderError:
+    text = f"HTTP {resp.status_code} from {httpx.URL(url).host}: {_safe_error_text(body)}"
+    if resp.status_code == 404 and model_spec:
+        text += model_not_found_hint(model_spec)
+    return ProviderError(
+        text,
+        status=resp.status_code,
+        retry_after=parse_retry_after(resp.headers.get("retry-after")),
+    )
+
+
+def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("ambiguous JSON field")
+    return fields
+
+
+def _invalid_number(_: str) -> None:
+    raise ValueError("expected a JSON number")
+
+
+async def completion_json(
+    url: str, *, headers: dict[str, str], payload: dict[str, Any], timing: StreamTiming, base_url: str, model_spec: str
+) -> dict[str, Any]:
+    """One bounded, complete reply. Streaming the HTTP body here only controls
+    buffering. The model receives stream=false, with no negotiation or fallback."""
+    async with client(base_url).stream("POST", url, headers=headers, json=payload, timeout=timeout_for(url)) as resp:
+        timing.mark_headers()
+        if resp.status_code < 400 and (
+            resp.status_code != 200
+            or resp.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json"
+        ):
+            raise ProviderError("expected an HTTP 200 application/json Chat Completion")
+        body = bytearray()
+        async for chunk in resp.aiter_bytes():
+            if len(body) + len(chunk) > 1024 * 1024:
+                if resp.status_code >= 400:
+                    raise _status_error(url, resp, b"error response exceeds 1 MiB", model_spec)
+                raise ProviderError("JSON Chat Completion exceeds 1 MiB")
+            body.extend(chunk)
+        if resp.status_code >= 400:
+            raise _status_error(url, resp, bytes(body), model_spec)
+    try:
+        data = json.loads(body, object_pairs_hook=_unique_fields, parse_constant=_invalid_number)
+    except (ValueError, RecursionError):
+        raise ProviderError("invalid JSON Chat Completion") from None
+    if not isinstance(data, dict):
+        raise ProviderError("expected a JSON Chat Completion object")
+    return data
+
+
 async def sse_json(
     url: str,
     *,
@@ -223,15 +275,7 @@ async def sse_json(
         if timing:
             timing.mark_headers()
         if resp.status_code >= 400:
-            body = await resp.aread()
-            text = f"HTTP {resp.status_code} from {httpx.URL(url).host}: {_safe_error_text(body)}"
-            if resp.status_code == 404 and model_spec:
-                text += model_not_found_hint(model_spec)
-            raise ProviderError(
-                text,
-                status=resp.status_code,
-                retry_after=parse_retry_after(resp.headers.get("retry-after")),
-            )
+            raise _status_error(url, resp, await resp.aread(), model_spec)
         lines = resp.aiter_lines()
         pending: list[str] = []
         async for data in _sse_data(resp, lines):

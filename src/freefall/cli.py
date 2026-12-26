@@ -292,11 +292,11 @@ def _ping_specs(cfg: Config) -> list[str]:
 
 
 async def _ping(spec: str, cfg: Config) -> tuple[bool, str]:
-    from .providers import get_provider
+    from .providers import configure_planner, get_provider
     from .providers.base import Message
 
     try:
-        p = get_provider(spec, cfg)
+        p = configure_planner(get_provider(spec, cfg), cfg)
         t0 = time.perf_counter()
         first = None
         text = ""
@@ -962,7 +962,7 @@ async def _run_async(args, cfg: Config) -> int:
     from .capture.ring import FrameRing
     from .clock import SessionClock
     from .decide import get_decider
-    from .providers import get_provider
+    from .providers import configure_planner, get_provider
     from .providers._http import aclose_all
     from .safety import KillSwitch, SafetyGate, terminal_confirm
     from .safety.acting import held
@@ -976,7 +976,7 @@ async def _run_async(args, cfg: Config) -> int:
     mode = "LIVE" if live else "dry-run (nothing is injected)"
     out(f"freefall {__version__} | mode={mode} | session {tele.session_id}")
 
-    provider = get_provider(cfg.provider, cfg)
+    provider = configure_planner(get_provider(cfg.provider, cfg), cfg)
     for note in cfg.kept_local:
         out(f"note: {note}")
     decider_spec = cfg.decider

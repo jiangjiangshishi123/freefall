@@ -77,3 +77,14 @@ def get_provider(spec: str, config: Config | None = None) -> Provider:
         raise ConfigError(f"provider {vendor!r} is not available in this build ({exc.name})") from exc
     extra = {"vendor": vendor} if mod_name == "openai_compatible" else {}
     return instantiate(module, "Provider", model, config, **extra)
+
+
+def configure_planner(provider: Provider, config: Config) -> Provider:
+    """Apply planner-only options to a fresh instance. Structured decisions
+    and Live grounding can use the same spec but keep their own transport."""
+    if config.compatible_response == "json":
+        from .openai_compatible import OpenAICompatibleProvider
+
+        if isinstance(provider, OpenAICompatibleProvider) and provider.vendor == "openai-compatible":
+            provider.single_json = True
+    return provider
