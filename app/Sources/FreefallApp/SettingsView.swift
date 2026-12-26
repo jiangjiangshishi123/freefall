@@ -86,6 +86,13 @@ struct SettingsView: View {
                 }
                 Toggle("Show the buddy", isOn: $state.showBuddy)
                 Toggle("Follow my cursor when idle", isOn: $state.followCursor)
+                Toggle(isOn: $state.announceActionResults) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Announce action results with VoiceOver")
+                        Text("Hear planned actions, requests sent to apps and failed steps. Updates omit typed text, keys and app names.")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
+                }
             }
             Section(header: FormHeader("Drawing on screen")) {
                 Toggle(isOn: $state.drawingOn) {

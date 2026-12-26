@@ -90,10 +90,16 @@ enum TaskBook {
     }
 
     /// Records a finished command as a step of the active task, matching
-    /// command ids within that record only.
-    static func record(_ step: Step, session: String?, in tasks: inout [TaskRecord]) {
-        guard let i = activeIndex(session: session, in: tasks) else { return }
-        if let j = tasks[i].steps.firstIndex(where: { $0.id == step.id }) { tasks[i].steps[j] = step } else { tasks[i].steps.append(step) }
+    /// command ids within that record only. Only a new step is announced.
+    @discardableResult
+    static func record(_ step: Step, session: String?, in tasks: inout [TaskRecord]) -> Bool {
+        guard let i = activeIndex(session: session, in: tasks) else { return false }
+        if let j = tasks[i].steps.firstIndex(where: { $0.id == step.id }) {
+            tasks[i].steps[j] = step
+            return false
+        }
+        tasks[i].steps.append(step)
+        return true
     }
 
     /// The step a clock report belongs to: command ids restart with each
@@ -190,6 +196,14 @@ final class AppState: ObservableObject {
         }
     }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
+    @Published var announceActionResults: Bool { didSet { defaults.set(announceActionResults, forKey: "announceActionResults") } }
+    /// No focus change, speech provider or audio session. Leave higher priority
+    /// announcements (especially confirmation questions) to the companion.
+    var postActionResult: (String) -> Void = { text in
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.low.rawValue])
+    }
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
     @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
     @Published var letModelSeeFreefall: Bool { didSet { defaults.set(letModelSeeFreefall, forKey: "seeFreefall") } }
@@ -523,6 +537,7 @@ final class AppState: ObservableObject {
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
+        announceActionResults = d.bool(forKey: "announceActionResults")
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeFreefall = d.bool(forKey: "seeFreefall")
@@ -1127,9 +1142,10 @@ final class AppState: ObservableObject {
             guard let self, let s, self.session === s, self.brainSession != nil else { return }
             self.taskUpdated(t)
         }
-        s.events.commandDone = { [weak self] c, out in
-            if c.line.hasPrefix("type ") { self?.insertFinished(ok: out.ok, dryRun: c.mode == InputMode.dryRun.rawValue) }
-            self?.commandDone(c, out)
+        s.events.commandDone = { [weak self, weak s] c, out in
+            guard let self, let s, self.session === s else { return }
+            if c.line.hasPrefix("type ") { self.insertFinished(ok: out.ok, dryRun: c.mode == InputMode.dryRun.rawValue) }
+            self.commandDone(c, out)
         }
         s.events.error = { [weak self] e in
             if e.code == "insert" || e.code == "bad_event" { self?.insertFinished(ok: false, dryRun: false) }
@@ -1624,7 +1640,10 @@ final class AppState: ObservableObject {
     func commandDone(_ c: WireCommand, _ out: ExecOutcome) {
         var s = Step(id: c.cmd_id, line: c.line, text: Step.words(for: c.line), status: out.ok ? .done : .failed, ok: out.ok, via: out.via)
         if let w = confirmStarted.removeValue(forKey: c.cmd_id) { s.waitedMs = Date().timeIntervalSince(w) * 1000 }
-        TaskBook.record(s, session: brainSession, in: &tasks)
+        let added = TaskBook.record(s, session: brainSession, in: &tasks)
+        guard added, announceActionResults, brainSession != nil, overlay.model.confirm == nil,
+              let result = s.voiceOverResult else { return }
+        postActionResult("Freefall. \(result)")
     }
 
     func clock(_ c: ClockReport) {
@@ -1640,6 +1659,37 @@ final class AppState: ObservableObject {
 }
 
 extension Step {
+    /// Announce only fixed words. The line, app name, typed text, keys, model
+    /// reply and raw errors can all contain private information.
+    var voiceOverResult: String? {
+        guard status == .done || status == .failed, let command = CommandParser.parse(line)?.command else { return nil }
+        let action: String
+        switch command {
+        case .click: action = "Click"
+        case .double: action = "Double click"
+        case .drag: action = "Drag"
+        case .scroll: action = "Scroll"
+        case .type, .typeElement: action = "Text entry"
+        case .press: action = "Key press"
+        case .pressElement: action = "Control press"
+        case .focusElement: action = "Focus request"
+        case .open: action = "Open request"
+        case .copyRegion: action = "Copy request"
+        case .hold, .holdMouse: action = "Hold"
+        case .release, .releaseMouse: action = "Release"
+        default: return nil
+        }
+        if !ok || status == .failed { return "\(action) failed" }
+        switch via {
+        case "dry-run": return "Dry run. \(action) planned"
+        case "pid-events", "hid-events", "workspace", "clipboard",
+             "ax-insert", "ax-value", "ax-focus", "ax-press", "ax-confirm", "ax-select-all":
+            // The client acknowledges dispatch. The destination may still ignore it.
+            return "\(action) sent"
+        default: return nil
+        }
+    }
+
     /// What history.json keeps of this step: a typed value only as its length
     /// ("Typed 12 chars"), never the text. The step on screen keeps the words
     /// until the app quits. Older files lose their typed text on the next save.
