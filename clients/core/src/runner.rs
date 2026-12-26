@@ -425,6 +425,10 @@ pub fn log_lines(prefix: &str, log: impl IntoIterator<Item = String>) -> Vec<Str
         .collect()
 }
 
+#[cfg(test)]
+mod interrupted_tasks;
+mod progress;
+
 /// Answer the brain until the task ends. `Ok` when it is done or the user
 /// pressed Esc twice (their own stop, reported as a line); an error when the
 /// brain stopped it or `budget` ran out. Polls take the remaining budget, so a
@@ -432,7 +436,24 @@ pub fn log_lines(prefix: &str, log: impl IntoIterator<Item = String>) -> Vec<Str
 fn wait_for_task<T: Transport>(
     c: &mut Client<T>,
     budget: Duration,
+    elapsed: impl FnMut() -> Duration,
+) -> Result<(), String> {
+    let mut progress = progress::TaskProgress::default();
+    let result = wait_for_end(c, budget, elapsed, &mut progress);
+    // The runner prints this log only after releasing held input.
+    if (result.is_err() || c.stopped())
+        && let Some(line) = progress.summary()
+    {
+        c.log.push(line);
+    }
+    result
+}
+
+fn wait_for_end<T: Transport>(
+    c: &mut Client<T>,
+    budget: Duration,
     mut elapsed: impl FnMut() -> Duration,
+    progress: &mut progress::TaskProgress,
 ) -> Result<(), String> {
     // Allow one repaint at the 4 fps cadence of the Swift and Python clients.
     const REPAINT: Duration = Duration::from_millis(250);
@@ -460,6 +481,9 @@ fn wait_for_task<T: Transport>(
         };
         let timeout = remaining.min(due(response).saturating_sub(now));
         let event = c.pump(timeout.min(Duration::from_millis(100)))?;
+        if let Some(BrainEvent::TaskUpdated(update)) = &event {
+            progress.observe(update);
+        }
         if c.stopped() {
             return Ok(()); // Esc twice while a batch ran
         }

@@ -36,6 +36,15 @@ the bound app), guide (explain, point and draw; the client refuses every
 acting command itself) and drive (needs the app's consent flow, so the
 headless binaries refuse it).
 
+If the client loses its connection, times out or stops with an unfinished list, it can show
+the last reported state of each user task. Positions follow the order the client first saw
+the tasks. They are separate from task IDs and may differ from line numbers in the request.
+The report includes no titles or notes. Older brains without task origins, conflicting updates
+and runs with fewer than two known user tasks get no list report.
+
+These are the last updates received. A queued task could have started since then, and `done`
+can include a question. Check the current state before retrying a request.
+
 During a Background task the clients normally capture about once a second.
 After a successful click, keystroke or accessibility action they check for
 the result after about 250 ms. For actions in quick succession, they allow
