@@ -19,6 +19,7 @@ means the service detects it.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import ipaddress
@@ -26,6 +27,7 @@ import math
 import re
 import time
 import wave
+import weakref
 from typing import Protocol
 
 import httpx
@@ -297,6 +299,10 @@ class LocalWhisper(OpenAITranscription):
     refused (never followed), proxy settings from the environment are ignored
     (a proxy would carry the audio off the Mac), and no key is sent."""
 
+    # Sessions can build a new adapter for each recording. Share one slot
+    # per event loop without retaining a loop after its last conversion.
+    _preparing: weakref.WeakValueDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakValueDictionary()
+
     def __init__(self, model: str, base_url: str, language: str = "", timeout_s: float = 60.0):
         super().__init__(model or LOCAL_DEFAULT_MODEL, None, loopback_url(base_url), LOCAL_VENDOR, language)
         self.timeout_s = timeout_s
@@ -310,13 +316,39 @@ class LocalWhisper(OpenAITranscription):
             trust_env=False, follow_redirects=False, timeout=httpx.Timeout(self.timeout_s, connect=2.0)
         )
 
-    async def transcribe(self, pcm: bytes, rate: int) -> str:
+    @staticmethod
+    async def _prepare_wav(pcm: bytes, rate: int) -> bytes:
+        """Stop can cancel the request while the worker prepares the local audio."""
         from .sources import resample
 
+        def convert() -> bytes:
+            return pcm_to_wav(resample(pcm, rate, LOCAL_RATE), LOCAL_RATE)
+
+        loop = asyncio.get_running_loop()
+        slot = LocalWhisper._preparing.setdefault(loop, asyncio.Lock())
+        await slot.acquire()
+        try:
+            work = loop.run_in_executor(None, convert)
+        except BaseException:
+            slot.release()
+            raise
+
+        def finished(future: asyncio.Future) -> None:
+            slot.release()
+            if not future.cancelled():
+                future.exception()  # collect even a failure after Stop
+
+        # Cancellation drops the caller immediately, before any HTTP client
+        # is opened. Keep the slot until the actual conversion finishes so
+        # repeated cancellations cannot queue recordings in the executor.
+        work.add_done_callback(finished)
+        return await asyncio.shield(work)
+
+    async def transcribe(self, pcm: bytes, rate: int) -> str:
         t0 = time.perf_counter()
         data = self.form()
         self.last_request = data
-        wav = pcm_to_wav(resample(pcm, rate, LOCAL_RATE), LOCAL_RATE)
+        wav = await self._prepare_wav(pcm, rate)
         url = f"{self.base_url}/audio/transcriptions"
         try:
             async with self._client() as c:
