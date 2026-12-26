@@ -1,0 +1,34 @@
+HF_HUB_OFFLINE=1  HF_HUB_CACHE=<temporary cache>  freefall speech-model install whisper:small
+Tiny pinned fixtures and a mock HTTP client. No downloads. Recovery hints omitted here.
+
+Main 97ea463f | Attempts a download even with a complete Hub snapshot
+
+Snapshot complete
+error Download failed (ConnectError). Check your connection and try again.
+Exit 1 installed False clients 1 requests 1
+Snapshot corrupt
+error Download failed (ConnectError). Check your connection and try again.
+Exit 1 installed False clients 1 requests 1
+Snapshot missing
+error Download failed (ConnectError). Check your connection and try again.
+Exit 1 installed False clients 1 requests 1
+
+Same regression tests for the four catalog models and normal downloads
+E   Failed: offline install entered HTTP setup or transport
+12 failed, 6 passed in 1.00s
+
+PR bb1c35ad | Installs verified copies and reports invalid or missing entries offline
+
+Snapshot complete
+ready
+Exit 0 installed True clients 0 requests 0
+Snapshot corrupt
+error HF_HUB_OFFLINE is on. No verified copy of onnx/encoder_model_quantized.onnx for whisper:small.
+Exit 1 installed False clients 0 requests 0
+Snapshot missing
+error HF_HUB_OFFLINE is on. No verified copy of onnx/encoder_model_quantized.onnx for whisper:small.
+Exit 1 installed False clients 0 requests 0
+
+Same regression tests for the four catalog models and normal downloads
+18 passed in 0.54s
+The Hub cache is read only. Ordinary online downloads retain the existing behavior.
