@@ -258,7 +258,7 @@ def downloaded(exclude: str = "") -> str | None:
 
 
 def installed(spec: str) -> bool:
-    """Sizes only: the hashes were checked when the files were written."""
+    """Keep status polls cheap. Loading a model checks the bytes with verify()."""
     folder = model_dir(spec)
     for name, (_, size, _) in MODELS[spec].files.items():
         # A concurrent removal can race separate checks for type and size.
@@ -269,6 +269,32 @@ def installed(spec: str) -> bool:
         if not stat.S_ISREG(info.st_mode) or info.st_size != size:
             return False
     return True
+
+
+def verify(spec: str) -> None:
+    """Check the installed files against the catalog without loading or repairing them."""
+    folder = model_dir(spec)
+    for name, (_, size, sha) in MODELS[spec].files.items():
+        path = folder / name
+        try:
+            info = path.stat()
+            if not stat.S_ISREG(info.st_mode):
+                reason = "expected a regular file"
+            elif info.st_size != size:
+                reason = f"expected {size} bytes, found {info.st_size}"
+            else:
+                with path.open("rb") as source:
+                    if hashlib.file_digest(source, "sha256").hexdigest() == sha:
+                        continue
+                reason = "SHA-256 mismatch"
+        except FileNotFoundError:
+            reason = "missing"
+        except OSError:
+            reason = "could not read the file"
+        raise LocalSpeechError(
+            "Reinstall the speech model.",
+            f"{spec} file {name}: {reason}. Run freefall speech-model install {spec}",
+        )
 
 
 def install(
@@ -424,6 +450,9 @@ def _run(spec: str, pcm: bytes | None, rate: int = RATE, language_hint: str = ""
         if _model is None or _model.spec != spec:
             if why := problem(spec):
                 raise LocalSpeechError(why)
+            # A damaged vocabulary can still have the right size. Check once
+            # per model load, under the lock, never per utterance or status poll.
+            verify(spec)
             _model = None  # free the other one first
             _model = Model(spec)
         return _model.transcribe(pcm, rate, language_hint) if pcm is not None else ""
@@ -431,8 +460,16 @@ def _run(spec: str, pcm: bytes | None, rate: int = RATE, language_hint: str = ""
 
 def preload(spec: str) -> None:
     """Load the model in the background, so the first request does not wait."""
+
+    def load() -> None:
+        try:
+            _run(spec, None)
+        except LocalSpeechError:
+            # The first request retries and can report the error or fall back.
+            pass
+
     if problem(spec) is None:
-        threading.Thread(target=_run, args=(spec, None), name="speech-model", daemon=True).start()
+        threading.Thread(target=load, name="speech-model", daemon=True).start()
 
 
 class LocalTranscription:

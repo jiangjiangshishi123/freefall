@@ -1738,8 +1738,12 @@ def build_parser() -> argparse.ArgumentParser:
         "FREEFALL_DECIDER / FREEFALL_STT or --decider / --stt), never just because its key is set",
     )
     serve.set_defaults(func=cmd_serve)
-    speech = sub.add_parser("speech-model", help="on-device speech-to-text: download, check or remove the model")
-    speech.add_argument("action", choices=["install", "status", "remove"])
+    speech = sub.add_parser("speech-model", help="on-device speech-to-text: download, check, verify or remove a model")
+    speech.add_argument(
+        "action",
+        choices=["install", "status", "verify", "remove"],
+        help="status lists available models. verify checks one model's files offline against their pinned SHA-256 hashes",
+    )
     speech.add_argument(
         "model",
         nargs="?",
@@ -2068,13 +2072,21 @@ def cmd_speech_model(args):
     """Short lines Freefall.app reads. status: "unavailable" (wrong Python), or
     "needs-runtime" if the local-stt extra is missing, then "<spec>
     ready|missing" per model. install: "progress 0.42" lines, then "ready"
-    or "error <why>". The local-stt extra ships with the brain; nothing here
-    installs Python packages."""
+    or "error <why>". verify checks files even without the local-stt extra.
+    Nothing here installs Python packages."""
     import signal
     import threading
 
     from .audio import local_speech
 
+    if args.action == "verify":
+        try:
+            local_speech.verify(args.model)
+        except local_speech.LocalSpeechError as exc:
+            print(f"error {exc.detail}", flush=True)
+            return 1
+        print(f"verified {args.model}", flush=True)
+        return 0
     if args.action == "remove":
         try:
             local_speech.remove(args.model)

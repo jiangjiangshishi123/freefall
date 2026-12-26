@@ -27,6 +27,7 @@ def runtime(monkeypatch):
     monkeypatch.setitem(sys.modules, "onnxruntime", MagicMock())
     monkeypatch.setattr(local_speech, "_model", None)
     monkeypatch.setattr(local_speech, "problem", lambda _: None)
+    monkeypatch.setattr(local_speech, "verify", lambda _: None)
     monkeypatch.setenv("FREEFALL_SPEECH_LANGUAGE", "en")
     return asr
 
