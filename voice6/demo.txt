@@ -15,9 +15,9 @@ Neither can load
 
 Same three regression cases with a missing key, local-only speech and all starts failing
 E     Right contains one more item: 'whisper:small'
-3 failed in 1.72s
+3 failed in 0.92s
 
-PR 2decaa94 | Start the next installed fallback before sharing any local audio
+PR eb42b7c1 | Start the next installed fallback before sharing any local audio
 
 Parakeet cannot load, Whisper works
   attempted ['parakeet:v3', 'whisper:small']
@@ -33,5 +33,5 @@ Neither can load
   task starts 0 fallback notices ['2 speech models could not start.']
 
 Same three regression cases with a missing key, local-only speech and all starts failing
-3 passed in 1.40s
+3 passed in 1.05s
 No microphone, real model, service or desktop action.
