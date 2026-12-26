@@ -7,18 +7,21 @@ import os
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.server import Settings
-from mcp.types import ImageContent, TextContent
+from mcp.types import ImageContent, TextContent, ToolAnnotations
 from starlette.responses import Response
 from pydantic import BaseModel, Field
 
 from ..config import load_config
 from ..server import Session, socket_path
+from ..tasks import check_task_ids
+from ..tasks.queue import MAX_ITEMS
 
 Mode = Literal["dry-run", "background", "drive", "guide"]
+TaskIds = Annotated[list[Annotated[int, Field(strict=True, gt=0, lt=2**53)]], Field(min_length=1, max_length=MAX_ITEMS)]
 
 
 class LocalHTTP(FastMCP):
@@ -97,7 +100,9 @@ class Bridge:
             if token is not None:
                 request["token"] = token
             # A mutating request may wait for the user. Bound only read-only queries.
-            deadline = asyncio.timeout(QUERY_TIMEOUT if op in {"observe", "tasks", "task_status"} else None)
+            deadline = asyncio.timeout(
+                QUERY_TIMEOUT if op in {"observe", "tasks", "task_status", "task_statuses"} else None
+            )
             try:
                 async with deadline:
                     writer.write(json.dumps(request).encode() + b"\n")
@@ -114,7 +119,9 @@ class Bridge:
             if "error" in response:
                 raise ValueError(response["error"])
             if "value" in response:
-                await self.close()
+                # Polling a list on the app must not cancel a local dry run.
+                if op != "task_statuses":
+                    await self.close()
                 return response["value"]
         if not self.local:
             self.local = Session(load_config())
@@ -162,7 +169,8 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         """Start a task in `mode`, or in the app's current mode (Background by default; dry-run
         without the app). Poll freefall_task_status with task_id. Drive needs explicit app consent.
         A task list: `text` with one numbered or bulleted line per task (two or more) runs them
-        one after another, each checked and confirmed on its own; `list` holds every task_id.
+        one after another, each checked and confirmed on its own. Pass the returned `list` to
+        freefall_task_statuses as `ids` to track just those tasks without titles or notes.
         A failed task stops the list unless a line says "keep going if one fails"; the tasks
         that did not start end "stopped" with a note. While a task runs this refuses as busy."""
         return await bridge.call("run_task", text=text, mode=mode, provider=provider, decider=decider)
@@ -183,6 +191,16 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         "needs_input" (done on a question for the user: bring it back to them), "completed",
         "stopped", or null while active or queued."""
         return await bridge.call("tasks")
+
+    @m.tool(annotations=ToolAnnotations(readOnlyHint=True))
+    async def freefall_task_statuses(ids: TaskIds) -> list[dict]:
+        """Poll 1–20 distinct task IDs in the order supplied, such as the list from freefall_run_task.
+        Returns only task_id, state and outcome. A null outcome means active or queued. For
+        needs_input, call freefall_task_status for that ID to read the question. A stopped
+        task can have partial effects. An unknown ID fails the whole query. Check the app
+        before resubmitting work. A completed dry run has not sent input."""
+        check_task_ids(ids)
+        return await bridge.call("task_statuses", ids=ids)
 
     @m.tool()
     async def freefall_act(lines: list[str]) -> list[str]:

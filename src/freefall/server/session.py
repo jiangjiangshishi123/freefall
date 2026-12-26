@@ -1169,13 +1169,15 @@ class Session:
         not read the task as done. "completed", "stopped", and None while it
         is active or queued. state, notes and task_id are unchanged."""
         d = self.describe(t)
-        if d["state"] == "stopped":
-            d["outcome"] = "stopped"
-        elif d["state"] == "done":
-            d["outcome"] = "needs_input" if t.id in self.asked else "completed"
-        else:
-            d["outcome"] = None
+        d["outcome"] = self._mcp_outcome(t.id, d["state"])
         return d
+
+    def _mcp_outcome(self, task_id: int, state: str) -> str | None:
+        if state == "stopped":
+            return "stopped"
+        if state == "done":
+            return "needs_input" if task_id in self.asked else "completed"
+        return None
 
     async def publish_tasks(self, completed=None, candidate=None):
         if self.ws is None:
@@ -2250,6 +2252,14 @@ class Session:
                 )
             case "tasks":
                 return [self.describe_mcp(t) for t in self.tasks.list()]
+            case "task_statuses":
+                ids = args.get("ids", [])
+                states = self.tasks.states(ids)
+                rows = []
+                for task_id in ids:
+                    state = "stopped" if task_id in self.stopped else states[task_id]
+                    rows.append(dict(task_id=task_id, state=state, outcome=self._mcp_outcome(task_id, state)))
+                return rows
             case "task_status":
                 t = self.tasks.get(args["id"])
                 if t is None:

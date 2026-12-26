@@ -404,11 +404,17 @@ Tools:
 | `freefall_observe` | Latest screen frame plus label, mode and tasks |
 | `freefall_run_task` | Start a task (`text`, `mode`, optional `provider` and `decider`); returns a task id |
 | `freefall_task_status`, `freefall_tasks` | Follow one task or list them |
+| `freefall_task_statuses` | Poll just the IDs in a task list, without titles, notes or other tasks |
 | `freefall_act` | Send command lines, validated and passed through the safety gate |
 | `freefall_decide` | Ask the decision model typed questions about the current frame |
 | `freefall_point` | Hand one mouse step (`Click the "Apply" button`) to the optional pointer lane |
 | `freefall_stop` | Stop the planner and cancel pending commands |
 | `freefall_set_mode` | Switch between `dry-run`, `background`, `drive` and `guide` while idle |
+
+For a task list, pass the `list` returned by `freefall_run_task` as `ids` to
+`freefall_task_statuses`. It returns one `task_id`, `state` and `outcome` per ID
+in the same order. For `needs_input`, use `freefall_task_status` with that ID to
+read the question. If any ID is unknown, check the app before retrying work.
 
 Run `freefall serve` with the app connected and the MCP server drives the app through the same brain. With no app connected, it captures the screen itself and runs in dry-run only.
 

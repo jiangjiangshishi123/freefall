@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..typed_text import scrub as scrub_typed
+from .queue import MAX_ITEMS
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -40,6 +41,14 @@ class Task:
     id: int
     title: str
     status: str
+
+
+def check_task_ids(ids: list[int]) -> None:
+    """One task list, with distinct ids in the brain's JSON-safe integer range."""
+    if not isinstance(ids, list) or not 1 <= len(ids) <= MAX_ITEMS:
+        raise ValueError(f"provide between 1 and {MAX_ITEMS} task ids")
+    if any(type(i) is not int or not 0 < i < 2**53 for i in ids) or len(set(ids)) != len(ids):
+        raise ValueError("use distinct numeric task ids returned by freefall_run_task")
 
 
 class TaskStore:
@@ -117,6 +126,15 @@ class TaskStore:
     def get(self, task_id: int) -> Task | None:
         r = self.db.execute("SELECT id, title, status FROM tasks WHERE id=?", (task_id,)).fetchone()
         return self._row(r) if r else None
+
+    def states(self, ids: list[int]) -> dict[int, str]:
+        """Read a single snapshot without retrieving task titles or notes."""
+        check_task_ids(ids)
+        marks = ",".join("?" for _ in ids)
+        found = dict(self.db.execute(f"SELECT id, status FROM tasks WHERE id IN ({marks})", ids))
+        if len(found) != len(ids):
+            raise ValueError("unknown task: not started in this app session")
+        return found
 
     def active(self) -> Task | None:
         r = self.db.execute(

@@ -8,7 +8,7 @@ import pytest
 from freefall import mcp
 
 
-@pytest.mark.parametrize("op", ["observe", "tasks", "task_status"])
+@pytest.mark.parametrize("op", ["observe", "tasks", "task_status", "task_statuses"])
 @pytest.mark.parametrize("stall", ["drain", "read"])
 def test_stalled_query_closes_without_retry_or_local_fallback(monkeypatch, op, stall):
     async def run():
