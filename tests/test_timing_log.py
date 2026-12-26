@@ -167,7 +167,8 @@ def test_skipped_repeats_and_missing_measurements_never_invent_a_dispatch(tmp_pa
 def test_serve_requires_an_explicit_recording_and_does_not_enable_logging_by_default(tmp_path, monkeypatch):
     selected = []
 
-    async def serve(host, port, cfg, on_listening=None):
+    async def serve(host, port, cfg, on_listening=None, *, allow_remote=False):
+        assert not allow_remote
         selected.append(cfg)
 
     monkeypatch.setattr("freefall.server.serve", serve)
