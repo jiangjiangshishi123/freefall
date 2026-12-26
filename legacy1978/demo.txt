@@ -1,0 +1,26 @@
+Swift Testing   /   macOS 26.7.3, Apple M5   /   synthetic data only
+The observer prints values from a copy. The unmodified tests run separately.
+
+Main 97ea463f with regression file
+Observed crlf=false warning=false lines=2
+Observed crlf=true warning=false lines=1
+Observed traceback indent=0 pathCopied=true
+Observed traceback indent=1 pathCopied=true
+Observed traceback indent=4 pathCopied=true
+✘ Test run with 5 tests in 1 suite failed after 0.014 seconds with 13 issues.
+
+PR 1978 7133778c original branch
+Observed crlf=false warning=true lines=3
+Observed crlf=true warning=true lines=3
+Observed traceback indent=0 pathCopied=false
+Observed traceback indent=1 pathCopied=false
+Observed traceback indent=4 pathCopied=false
+✔ Test run with 5 tests in 1 suite passed after 0.013 seconds.
+
+After combining with main | tree cc0abea2
+Observed crlf=false warning=true lines=3
+Observed crlf=true warning=true lines=3
+Observed traceback indent=0 pathCopied=false
+Observed traceback indent=1 pathCopied=false
+Observed traceback indent=4 pathCopied=false
+✔ Test run with 5 tests in 1 suite passed after 0.012 seconds.

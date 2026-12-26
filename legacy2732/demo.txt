@@ -1,0 +1,20 @@
+Swift Testing   /   macOS 26.7.3, Apple M5   /   synthetic data only
+The observer prints values from a copy. The unmodified tests run separately.
+
+Main 97ea463f with regression file
+Observed connection failure with 429 in model = The model is busy or out of quota
+Observed start advice = Could not reach the model
+Observed status 429 with dated model = The model refused the key
+✘ Test run with 2 tests in 1 suite failed after 0.002 seconds with 6 issues.
+
+PR 2732 64966bae original branch
+Observed connection failure with 429 in model = Could not reach the model
+Observed start advice = Start your local model server
+Observed status 429 with dated model = The model is busy or out of quota
+✔ Test run with 2 tests in 1 suite passed after 0.001 seconds.
+
+After combining with main | tree 018c3223
+Observed connection failure with 429 in model = Could not reach the model
+Observed start advice = Start your local model server
+Observed status 429 with dated model = The model is busy or out of quota
+✔ Test run with 2 tests in 1 suite passed after 0.001 seconds.

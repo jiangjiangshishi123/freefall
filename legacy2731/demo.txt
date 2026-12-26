@@ -1,0 +1,17 @@
+Swift Testing   /   macOS 26.7.3, Apple M5   /   synthetic data only
+The observer prints values from a copy. The unmodified tests run separately.
+
+Main 97ea463f with regression file
+Observed first answer visible=false completed=0 events=0
+Observed queued box still waiting=false
+✘ Test run with 2 tests in 1 suite failed after 0.061 seconds with 4 issues.
+
+PR 2731 25c5667f original branch
+Observed first answer visible=true completed=1 events=0
+Observed queued box still waiting=true
+✔ Test run with 2 tests in 1 suite passed after 0.066 seconds.
+
+After combining with main | tree 4bcbb1bb
+Observed first answer visible=true completed=1 events=0
+Observed queued box still waiting=true
+✔ Test run with 2 tests in 1 suite passed after 0.064 seconds.

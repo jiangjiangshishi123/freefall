@@ -1,0 +1,17 @@
+Swift Testing   /   macOS 26.7.3, Apple M5   /   synthetic data only
+The observer prints values from a copy. The unmodified tests run separately.
+
+Main 97ea463f with regression file
+Observed initiallyCut=false first=e1 next=e1 unchanged=true truncated=false
+Observed initiallyCut=true first=e1 next=e1 unchanged=true truncated=false
+✘ Test run with 1 test in 1 suite failed after 0.068 seconds with 9 issues.
+
+PR 2079 47ee8ec8 original branch
+Observed initiallyCut=false first=e1 next=e2 unchanged=false truncated=true
+Observed initiallyCut=true first=e1 next=e2 unchanged=false truncated=false
+✔ Test run with 1 test in 1 suite passed after 0.089 seconds.
+
+After combining with main | tree 68515e2d
+Observed initiallyCut=false first=e1 next=e2 unchanged=false truncated=true
+Observed initiallyCut=true first=e1 next=e2 unchanged=false truncated=false
+✔ Test run with 1 test in 1 suite passed after 0.090 seconds.

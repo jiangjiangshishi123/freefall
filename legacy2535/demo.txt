@@ -1,0 +1,17 @@
+Swift Testing   /   macOS 26.7.3, Apple M5   /   synthetic data only
+The observer prints values from a copy. The unmodified tests run separately.
+
+Main 97ea463f with regression file
+Observed after replace oldHit=true otherHit=true
+Observed cleared hit=true
+✘ Test run with 2 tests in 1 suite failed after 0.007 seconds with 3 issues.
+
+PR 2535 7b6dafe5 original branch
+Observed after replace oldHit=false otherHit=true
+Observed cleared hit=false
+✔ Test run with 2 tests in 1 suite passed after 0.010 seconds.
+
+After combining with main | tree 1786c662
+Observed after replace oldHit=false otherHit=true
+Observed cleared hit=false
+✔ Test run with 2 tests in 1 suite passed after 0.006 seconds.

@@ -1,0 +1,17 @@
+Swift Testing   /   macOS 26.7.3, Apple M5   /   synthetic data only
+The observer prints values from a copy. The unmodified tests run separately.
+
+Main 97ea463f with regression file
+Observed input 1, channels=3 signal RMS=0.0
+Observed other channels only, RMS=0.0
+✘ Test run with 2 tests in 1 suite failed after 0.035 seconds with 2 issues.
+
+PR 2564 38342515 original branch
+Observed input 1, channels=3 signal RMS=0.1768296442350947
+Observed other channels only, RMS=0.0
+✔ Test run with 2 tests in 1 suite passed after 0.026 seconds.
+
+After combining with main | tree 411de88b
+Observed input 1, channels=3 signal RMS=0.1768296442350947
+Observed other channels only, RMS=0.0
+✔ Test run with 2 tests in 1 suite passed after 0.024 seconds.
