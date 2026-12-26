@@ -716,13 +716,34 @@ LOCAL_STT_START = (
 )
 
 
+def _voice_language_warning(cfg: Config) -> tuple[str, str] | None:
+    """Explain a local language fallback. Never change the user's speech service."""
+    from .audio import local_speech
+    from .audio.languages import language_name
+
+    fallback = local_speech.language_fallback(cfg.stt, cfg.stt_language)
+    if fallback is None:
+        return None
+    requested = language_name(cfg.stt_language)
+    warning = (
+        f"{cfg.stt} cannot use {requested} for transcription. "
+        f"It uses {language_name(fallback)} ({fallback}) on this device. The planner keeps the {requested} hint."
+    )
+    choices = ", ".join(local_speech.MODELS[cfg.stt].languages)
+    advice = f"Choose a supported --stt-language ({choices}). For automatic detection on this device, "
+    for spec in ("whisper:small", "whisper:turbo"):
+        if spec in local_speech.MODELS and local_speech.problem(spec) is None:
+            return warning, advice + f"try --stt {spec}."
+    return warning, advice + "run freefall speech-model install whisper:small, then use --stt whisper:small."
+
+
 def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     """(status line, fix or None) for speech-to-text. Sends no audio."""
     from .audio import local_speech
     from .audio.stt import LOCAL_VENDOR, language_name, probe_local, safe_url
 
     vendor, _ = split_spec(cfg.stt)
-    lang = f", language {language_name(cfg.stt_language)}" if cfg.stt_language else ", language auto"
+    lang = f", language {language_name(cfg.stt_language) or 'auto'}"
     if vendor == "fake":
         return f"{cfg.stt} (scripted, no audio is sent anywhere){lang}", None
     if vendor == "off":
@@ -736,6 +757,9 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
         # Built-in on-device model: check the runtime and the weights, nothing is sent.
         issue = local_speech.problem(cfg.stt)
         status = "ready" if issue is None else "not ready"
+        if mismatch := _voice_language_warning(cfg):
+            warning, advice = mismatch
+            return f"On-device model {status}. {warning}", f"{issue} {advice}" if issue else advice
         return f"{cfg.stt}, audio stays on this device: {status}{lang}", issue
     if vendor != LOCAL_VENDOR:
         where = "sent to " + (safe_url(cfg.base_url(vendor)) if cfg.base_url(vendor) else vendor)
@@ -1405,6 +1429,8 @@ def cmd_run(args) -> int:
         if local_speech.is_local(cfg.stt) and (why := local_speech.problem(cfg.stt)):
             print(f"error: {why}", file=sys.stderr)
             return 2
+        if mismatch := _voice_language_warning(cfg):
+            print(*mismatch, file=sys.stderr)
     if args.live:
         if split_spec(cfg.provider)[0] == "fake":
             print(
@@ -1942,8 +1968,10 @@ def serve_notes(cfg: Config) -> list[str]:
         except LocalURLError as exc:
             reason = setting_detail(str(exc), cfg.base_url_unchecked(LOCAL_VENDOR))
             notes.append(f"speech-to-text {cfg.stt} is refused: {reason}")
-    if cfg.stt_language:
-        notes.append(f"spoken language: {language_name(cfg.stt_language)} ({cfg.stt_language})")
+    if mismatch := _voice_language_warning(cfg):
+        notes.append(" ".join(mismatch))
+    elif spoken := language_name(cfg.stt_language):
+        notes.append(f"spoken language: {spoken} ({cfg.stt_language})")
     return notes
 
 
