@@ -222,3 +222,26 @@ Dependencies are pinned exactly in `Cargo.toml` and fixed with checksums in
 `Cargo.lock`; build with `--locked`. Add one only pinned, with a reason.
 Linux: `x11rb` 0.13.2, `zbus` 5.13.2 (pure Rust), `jpeg-encoder` 0.6.1 (pure
 Rust, all OSes), `pipewire` 0.9.2 (optional, needs libpipewire-0.3 and clang).
+
+## Preview a list before setting up the planner
+
+A Windows or Linux session already in dry-run can preview independent
+scrolls and shortcuts even when the planner reports a missing key. For
+example, send the following as one user request.
+
+```text
+1. scroll down
+2. scroll up
+```
+
+The brain checks the entire list before adding any tasks. Each item must
+already be an instant scroll or a shortcut with Control or Command and
+one non-modifier key, such as “next tab” or “zoom in”. An item that needs
+a planner, typed text, a pointer, a previous scroll or a particular app
+keeps the original missing-key error for the whole request. Existing
+safety checks and the configured decision service still apply. No model
+is selected for you and nothing switches the session into dry-run.
+
+Keep the connection open for all announced user task IDs. Clients that
+exit on the first finished task can only show that first result (#3217).
+With such a client, send the requests separately.

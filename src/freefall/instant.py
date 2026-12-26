@@ -33,7 +33,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from .act.keys import parse_combo
+from .act.keys import MODIFIERS, parse_combo
 from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
 from .commands import MAX_OPEN_CHARS as MAX_LINK_CHARS
@@ -194,6 +194,7 @@ def match(
     now: float | None = None,
     platform: str | None = None,
     app: str | None = None,
+    allow_implicit_page: bool = True,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -203,6 +204,7 @@ def match(
     `app` is the app input goes to (the target app, else the frontmost app
     the client reports; None: unknown). Find, back, forward, reload and new
     tab match only when it is a known browser (BROWSER_ONLY).
+    Disable `allow_implicit_page` for a list whose items must be independent.
     """
     if not isinstance(text, str) or "\n" in text.strip() or len(text) > MAX_TYPE_CHARS + 16:
         return None
@@ -319,6 +321,8 @@ def match(
         return Intent("scroll", pages=1.0 if m.group(1) == "down" else -1.0)
 
     if _ANOTHER_PAGE.match(low):
+        if not allow_implicit_page:
+            return None  # "one more page" could refer to an earlier item
         if last_scroll is not None and now is not None:
             t, dx, dy = last_scroll
             if 0 <= now - t <= REPEAT_WINDOW_S and (dx or dy):
@@ -363,6 +367,19 @@ def match(
         if 0 <= now - t <= REPEAT_WINDOW_S and (dx or dy):
             return Intent("repeat", dx=dx, dy=dy, scale=0.5 if m.group(2) else 1.0)
     return None
+
+
+def list_preview(text: str, platform: str) -> Intent | None:
+    """An independent scroll or shortcut. A sequence of character keys
+    could be typed text, so accept only a chord with one non-modifier."""
+    intent = match(text, platform=platform, allow_implicit_page=False)
+    if intent is None or intent.kind not in ("scroll", "press"):
+        return None
+    if intent.kind == "press":
+        modifiers = set(intent.keys[:-1])
+        if not modifiers <= MODIFIERS or intent.keys[-1] in MODIFIERS or not modifiers.intersection({"control", "cmd"}):
+            return None
+    return intent
 
 
 def _scaled(v: int, k: float) -> int:

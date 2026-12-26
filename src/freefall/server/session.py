@@ -1415,20 +1415,51 @@ class Session:
         self.job = asyncio.create_task(self.plan(b, t, routine))
         return self.describe(t)
 
+    def _start_preview(self, tid, intent):
+        # A queued item may start much later. Check again at that point.
+        self.idle()
+        self.validate_mode("dry-run")
+        if self.mode != "dry-run":
+            raise ValueError("a preview needs dry-run mode")
+        return self._launch_instant(self.tasks.activate(tid), intent, decider=None, user=True)
+
     async def start_list(self, listed, mode=None, provider=None, decider=None, user=False):
-        """A task list (tasks/queue.py): every task goes into the task list
-        at once (queued, so the app and MCP show them), the first one starts
-        now through `start` exactly as a single task would (its refusals
-        reach the caller), and `run_list` starts each next one after the one
-        before ended. Returns the first task, with `list`: every task id."""
+        """Queue every task for the app and MCP, then start the first one
+        immediately so its refusals reach the caller. A keyless preview
+        runs each instant command on its assigned task. All other lists
+        use the planner. Return the first task with every ID in `list`."""
         self.validate_mode(mode or self.mode)
-        self.require_key(provider or self.cfg.provider)
+        previews = []
+        try:
+            self.require_key(provider or self.cfg.provider)
+        except MissingKey:
+            # Only a user trying the Windows or Linux client before setting
+            # up a planner. Keep every configured planner and override intact.
+            if (
+                not user
+                or self.local
+                or self.platform not in ("windows", "linux")
+                or self.mode != "dry-run"
+                or (mode or self.mode) != "dry-run"
+                or provider is not None
+                or decider is not None
+            ):
+                raise
+            # Preflight every item before adding a task or starting a job.
+            for text in listed.items:
+                intent = instant.list_preview(text, self.platform)
+                if intent is None:
+                    raise
+                previews.append(intent)
         entries = [(self.tasks.add(text).id, mode, provider, decider, user) for text in listed.items]
         ids = [e[0] for e in entries]
         if user:
             self.user_tasks.update(ids)
         try:
-            first = await self.start(listed.items[0], mode, provider, decider, key=ids[0], user=user)
+            if previews:
+                first = self._start_preview(ids[0], previews[0])
+            else:
+                first = await self.start(listed.items[0], mode, provider, decider, key=ids[0], user=user)
         except Exception:
             for tid in ids:
                 self.tasks.done(tid)
@@ -1436,7 +1467,7 @@ class Session:
             await self.publish_tasks()
             raise
         self.list = (listed, entries)
-        self.list_job = asyncio.create_task(self.run_list())
+        self.list_job = asyncio.create_task(self.run_list(previews))
         return {**first, "list": ids}
 
     def plain_request(self, text, provider=None):
@@ -1501,7 +1532,7 @@ class Session:
             return "stopped" if self.stopping or self.closing or status == "stopped" else "failed"
         return "done"
 
-    async def run_list(self):
+    async def run_list(self, previews=()):
         """Run the tasks of `self.list` one after another. The first one is
         already running as `job`. The list may grow while it runs
         (queue_next); it is closed (`self.list = None`) the moment its last
@@ -1520,7 +1551,11 @@ class Session:
                 earlier = {e[0] for e in entries[:i]}
                 carry = self.last_planned[1] if self.last_planned and self.last_planned[0] in earlier else None
                 try:
-                    await self.start(t.title, mode, provider, decider, key=tid, user=user, carry=carry)
+                    # Later follow-ups appended by queue_next were never preflighted.
+                    if i < len(previews):
+                        self._start_preview(tid, previews[i])
+                    else:
+                        await self.start(t.title, mode, provider, decider, key=tid, user=user, carry=carry)
                 except Exception as exc:
                     # Refused as it started (a missing key, drive consent, a
                     # scripted planner outside dry-run): reported like a
@@ -1790,7 +1825,9 @@ class Session:
     def start_instant(self, text, intent, mode=None, decider=None, user=False):
         """Run an instant command as a task of its own (src/freefall/instant.py)."""
         self.mode = mode or self.mode
-        t = self.tasks.add(text, activate=True)
+        return self._launch_instant(self.tasks.add(text, activate=True), intent, decider, user)
+
+    def _launch_instant(self, t, intent, decider, user):
         if user:
             self.user_tasks.add(t.id)
         if self.telemetry:
