@@ -74,9 +74,35 @@ struct HistoryView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Changing modes closes the current session. A replay must not retire
+    /// its active or queued tasks, or join an Ask waiting for a connection.
+    func replayNotice(for task: TaskRecord) -> String? {
+        if task.titleIsRedacted { return "Only the length of this typing request was saved." }
+        if state.status == .connecting || !state.pendingText.isEmpty {
+            return "A connection or request is pending. Choose Replay in Dry-run when Freefall is idle."
+        }
+        guard let session = state.brainSession else { return nil }
+        let prefix = TaskBook.run(session: session, task: "")
+        if state.tasks.contains(where: {
+            ($0.state == "active" || $0.state == "queued") && $0.run?.hasPrefix(prefix) == true
+        }) {
+            return "This session has active or queued tasks. Choose Replay in Dry-run after they finish."
+        }
+        return nil
+    }
+
+    func replay(_ task: TaskRecord) {
+        // A task can arrive between drawing the button and activating it.
+        guard let current = state.tasks.first(where: { $0.id == task.id }),
+              current.title == task.title, replayNotice(for: current) == nil else { return }
+        state.mode = .dryRun
+        state.ask(current.title, replay: true)  // never remembered: the title may be model text
+    }
+
     func detail(_ t: TaskRecord) -> some View {
         let scale = max(1, t.steps.map(\.totalMs).max() ?? 1)
         let waited = t.steps.compactMap(\.waitedMs).reduce(0, +)
+        let notice = replayNotice(for: t)
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -96,17 +122,20 @@ struct HistoryView: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    Button("Replay in Dry-run") {
-                        state.mode = .dryRun
-                        state.ask(t.title, replay: true)  // never remembered: the title may be model text
-                    }.buttonStyle(SecondaryButton())
-                        // A typing request saved as its length: nothing to replay.
-                        .disabled(t.titleIsRedacted)
+                    Button("Replay in Dry-run") { replay(t) }
+                        .buttonStyle(SecondaryButton())
+                        .disabled(notice != nil)
+                        .opacity(notice == nil ? 1 : 0.5)
+                        .accessibilityHint(notice ?? "Plans the selected request in Dry-run.")
                     Button("Copy log") {
                         let log = t.steps.map { "\($0.line)\t\(String(format: "%.2f s", $0.totalMs / 1000))" }.joined(separator: "\n")
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(log, forType: .string)
                     }.buttonStyle(SecondaryButton())
+                }
+                if let notice {
+                    Text(notice).font(T.callout).foregroundStyle(P.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(20)
