@@ -1,0 +1,26 @@
+Real speech installer with a 12 KiB fixture. No model weights, live downloads or microphone.
+The simulated server stalls after 4096 bytes. A failed install is retried manually once.
+
+Main d39501b3 | A second installation starts over
+
+Install attempt 1 Download failed (ReadTimeout). Check your connection and try again.
+Progress [33]
+Install attempt 2 ready
+Progress [33, 67, 100]
+Requests ['full', 'full'] bytes served 16384 model bytes 12288
+Partial files 0
+
+Regression tests for recovery, malformed responses, cancellation, progress and cleanup
+E   freefall.audio.local_speech.LocalSpeechError: Download failed (ReadTimeout). Check your connection and try again.
+28 failed, 20 passed in 0.75s
+
+PR 5d5d5b26 merged locally | Request only the remaining bytes on the same pinned version
+
+Install attempt 1 ready
+Progress [33, 67, 100]
+Requests ['full', 'bytes=4096-'] bytes served 12288 model bytes 12288
+Partial files 0
+
+Regression tests for recovery, malformed responses, cancellation, progress and cleanup
+48 passed in 0.48s
+Both replays use two GETs. The second GET now requests a range during the first install.

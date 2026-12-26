@@ -1,0 +1,42 @@
+Main d39501b3  |  All eight reports say All good. Only two checked the selected model.
+$ python guarded-repro.py   # CLI platform branches, simulated model list and text probes
+linux spec only     exit 0 discovery=1 pings=0 selected=0 all_good=True
+linux no defaults   exit 0 discovery=1 pings=0 selected=0 all_good=True
+linux another model exit 0 discovery=1 pings=1 selected=0 all_good=True
+linux exact model   exit 0 discovery=1 pings=1 selected=1 all_good=True
+win32 spec only     exit 0 discovery=1 pings=0 selected=0 all_good=True
+win32 no defaults   exit 0 discovery=1 pings=0 selected=0 all_good=True
+win32 another model exit 0 discovery=1 pings=1 selected=0 all_good=True
+win32 exact model   exit 0 discovery=1 pings=1 selected=1 all_good=True
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
+$ python guarded-tests.py tests/test_doctor_ping_coverage.py
+20 failed, 1 passed in 0.87s
+
+PR c2fe9959  |  Same text probe counts. No paid request is implied by --ping-spec alone.
+$ python guarded-repro.py   # CLI platform branches, simulated model list and text probes
+linux spec only     exit 2 discovery=0 pings=0 selected=0 all_good=False
+  error: --ping-spec requires --ping. No probes ran. Text pings may incur charges.
+linux no defaults   exit 0 discovery=1 pings=0 selected=0 all_good=False
+  Selected planner had no matching text ping. No text pings ran. To check one text model, use --ping --ping-spec VENDOR:MODEL with its provider and model ID. Provider charges may apply.
+linux another model exit 0 discovery=1 pings=1 selected=0 all_good=False
+  Selected planner had no matching text ping. Only other model specifications were checked. To check one text model, use --ping --ping-spec VENDOR:MODEL with its provider and model ID. Provider charges may apply.
+linux exact model   exit 0 discovery=1 pings=1 selected=1 all_good=True
+  Selected planner text pings: 1 answered, 0 failed. A text reply does not verify image support.
+win32 spec only     exit 2 discovery=0 pings=0 selected=0 all_good=False
+win32 no defaults   exit 0 discovery=1 pings=0 selected=0 all_good=False
+win32 another model exit 0 discovery=1 pings=1 selected=0 all_good=False
+win32 exact model   exit 0 discovery=1 pings=1 selected=1 all_good=True
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
+$ python guarded-tests.py tests/test_doctor_ping_coverage.py
+21 passed in 0.53s
+
+After combining the model ID, speech, startup, configuration and history changes
+$ python guarded-cases.py   # No real provider or speech service
+Exact alias False ping calls 1 discovery calls 1 speech fixture calls 1 speech warning retained
+Exact alias True ping calls 1 discovery calls 1 speech fixture calls 1 speech warning retained
+Missing --ping exit 2 with zero fixture calls
+Configuration sources stay offline and hide the supplied model
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
+$ python guarded-tests.py tests/test_doctor_ping_coverage.py
+21 passed in 0.62s
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
