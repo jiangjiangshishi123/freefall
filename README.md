@@ -227,6 +227,13 @@ For the command line only, grant Screen Recording, Accessibility and Input Monit
 freefall doctor
 ```
 
+If another program uses the default port, start the brain on a different one and check that
+same port in a second terminal. For example, pair `freefall serve --port 8799` with
+`freefall doctor --port 8799`. With the Windows installer, start it with
+`freefall-brain.cmd --port 8799`. The port check uses one TCP connection to 127.0.0.1.
+Any program listening there can accept it. To check a brain you started yourself, use the
+matching client command shown by doctor, without a task. Doctor never starts the client.
+
 For a local Ollama model, `doctor` also tells you when the server lists other models but omits your configured model. Use `ollama list` to check the model name and tag.
 
 Dry run on your real screen. It prints the commands and the OS events they would cause, and injects nothing:

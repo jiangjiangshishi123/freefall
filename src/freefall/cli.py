@@ -859,6 +859,43 @@ def agent_accounts_check(detect=None) -> list[str]:
     return accounts.summary((detect or accounts.detect)())
 
 
+def _doctor_port(text: str) -> int:
+    if text.isascii() and text.isdecimal() and len(text) <= 5 and 1 <= int(text) <= 65535:
+        return int(text)
+    raise argparse.ArgumentTypeError("use the listening port number from 1 to 65535")
+
+
+def _brain_port_report(requested: int | None) -> str | None:
+    """TCP alone cannot identify the listener (another program may own 8765, public #1048)."""
+    port = requested if requested is not None else 8765
+    address = f"127.0.0.1:{port}"
+    fix = None
+    try:
+        listening = _port_open("127.0.0.1", port)
+    except OSError:
+        print_report(f"Brain on {address}: TCP check unavailable.")
+        return "Check whether local TCP connections are available." if requested is not None else None
+    if listening:
+        detail = "TCP port open. The program listening here has not been identified."
+    else:
+        start = f"freefall serve --port {port}"
+        if sys.platform == "win32":
+            start += f" (Windows installer: freefall-brain.cmd --port {port})"
+        detail = f"TCP connection failed. If the brain is not running, start it with {start}."
+        if sys.platform == "darwin" and requested is None:
+            detail += " Freefall.app starts its own brain."
+        if requested is not None:
+            fix = f"Check the address printed by the brain. This TCP check could not connect to {address}."
+    print_report(f"Brain on {address}: {detail}", rest="  ")
+    if requested is None and listening:
+        print_report("If the brain started on another port, use freefall doctor --port N with that number.", first="  ")
+    if requested is not None and sys.platform in ("linux", "win32"):
+        client = "freefall-windows" if sys.platform == "win32" else "freefall-linux"
+        print_report("To check a brain you started here without sending a task, run", first="  ")
+        print_report(f"{client} --fake --brain ws://{address}/v1/session", first="  ")
+    return fix
+
+
 def _port_open(host: str, port: int) -> bool:
     import socket
 
@@ -929,12 +966,7 @@ def cmd_doctor(args) -> int:
     selection = (None, None) if sys.platform == "win32" else app_selection()
     for line in selected_key_report(cfg, *selection):
         print_report(line, rest="  ")
-    brain_up = _port_open("127.0.0.1", 8765)
-    if sys.platform == "win32":
-        how = "start with freefall serve"
-    else:
-        how = "Freefall.app starts one by itself; by hand: freefall serve"
-    print_report("Brain on 127.0.0.1:8765: " + ("running" if brain_up else f"not running ({how})"), rest="  ")
+    port_fix = _brain_port_report(args.port)
     failed_pings = []
     if args.ping:
         print("\nPing (tiny text requests, provider charges may apply):")
@@ -971,6 +1003,8 @@ def cmd_doctor(args) -> int:
         )
     if point_fix:
         fixes.append(point_fix)
+    if port_fix:
+        fixes.append(port_fix)
     if voice_fix:
         fixes.append(voice_fix)
     if plan_fix:
@@ -979,7 +1013,11 @@ def cmd_doctor(args) -> int:
         print()
         print_report(f"Note: {note}", rest="  ")
     if not fixes:
-        print("\n" + all_good_line(has_app, terminal_ready=not terminal_permission_fixes(perms, _host_app())))
+        if args.port is not None:
+            print()
+            print_report("The port check alone cannot verify a Freefall brain. Check the client connection separately.")
+        else:
+            print("\n" + all_good_line(has_app, terminal_ready=not terminal_permission_fixes(perms, _host_app())))
     else:
         print(f"\nTo fix ({len(fixes)}):")
         for i, fix in enumerate(fixes, 1):
@@ -1736,6 +1774,7 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--ping-spec", action="append", help="provider spec to ping (repeatable)")
     d.add_argument("--stt", help="check this speech-to-text spec instead of the configured one (e.g. whisper-local)")
     d.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
+    d.add_argument("--port", type=_doctor_port, help="check this TCP port on 127.0.0.1 instead of 8765")
     d.set_defaults(func=cmd_doctor)
 
     m = sub.add_parser("models", help="list a provider's public models (OpenRouter, Vercel AI Gateway); no key is sent")
