@@ -1,0 +1,60 @@
+
+Source 855d3eeb
+auto             engine=fr  doctor names it=False serve names it=False advice=False
+  canary:180m-flash, audio stays on this device: ready, language auto
+zh-CN            engine=fr  doctor names it=False serve names it=False advice=False
+  canary:180m-flash, audio stays on this device: ready, language Chinese
+de-AT            engine=de  doctor names it=True  serve names it=True  advice=False
+warm after es    engine=fr  doctor names it=False serve names it=False advice=False
+retry after es   engine=es  doctor names it=False serve names it=False advice=False
+auto         named by both 0/144  advice 0  local audio notice 144/144
+supported    named by both 288/288  advice 0
+unsupported  named by both 0/216  advice 0
+NO_RUNTIME kept True  run exit 2  install exit 1  suggests failed install False
+explicit tests | 4 failed in 0.10s
+all tests | 15 failed, 17 passed in 0.20s
+
+Source eae0ce11
+auto             engine=fr  doctor names it=False serve names it=False advice=False
+  canary:180m-flash, audio stays on this device: ready, language auto
+zh-CN            engine=fr  doctor names it=True  serve names it=True  advice=True
+  On-device model ready. canary:180m-flash cannot use Chinese for transcription. It uses French (fr) on this device. The planner keeps the Chinese hint.
+de-AT            engine=de  doctor names it=True  serve names it=True  advice=False
+warm after es    engine=fr  doctor names it=False serve names it=False advice=False
+retry after es   engine=es  doctor names it=False serve names it=False advice=False
+auto         named by both 0/144  advice 0  local audio notice 144/144
+supported    named by both 288/288  advice 0
+unsupported  named by both 216/216  advice 216
+NO_RUNTIME kept True  run exit 2  install exit 1  suggests failed install True
+explicit tests | 4 passed in 0.09s
+all tests | 7 failed, 25 passed in 0.14s
+
+Source 4af75ae8
+auto             engine=fr  doctor names it=True  serve names it=True  advice=False
+  canary:180m-flash, audio stays on this device: ready. Auto mode would use French (fr). This model does not detect the language from audio.
+zh-CN            engine=fr  doctor names it=True  serve names it=True  advice=True
+  On-device model ready. canary:180m-flash cannot use Chinese for transcription. It would use French (fr) on this device. The planner keeps the Chinese hint.
+de-AT            engine=de  doctor names it=True  serve names it=True  advice=False
+warm after es    engine=fr  doctor names it=True  serve names it=True  advice=False
+retry after es   engine=es  doctor names it=True  serve names it=True  advice=False
+auto         named by both 144/144  advice 0  local audio notice 144/144
+supported    named by both 288/288  advice 0
+unsupported  named by both 216/216  advice 216
+NO_RUNTIME kept True  run exit 2  install exit 1  suggests failed install False
+explicit tests | 4 passed in 0.09s
+all tests | 32 passed in 0.13s
+
+Source ae6f6a21
+auto             engine=fr  doctor names it=True  serve names it=True  advice=False
+  canary:180m-flash, audio stays on this device: ready. Auto mode would use French (fr). This model does not detect the language from audio.
+zh-CN            engine=fr  doctor names it=True  serve names it=True  advice=True
+  On-device model ready. canary:180m-flash cannot use Chinese for transcription. It would use French (fr) on this device. The planner keeps the Chinese hint.
+de-AT            engine=de  doctor names it=True  serve names it=True  advice=False
+warm after es    engine=fr  doctor names it=True  serve names it=True  advice=False
+retry after es   engine=es  doctor names it=True  serve names it=True  advice=False
+auto         named by both 144/144  advice 0  local audio notice 144/144
+supported    named by both 288/288  advice 0
+unsupported  named by both 216/216  advice 216
+NO_RUNTIME kept True  run exit 2  install exit 1  suggests failed install False
+explicit tests | 4 passed in 0.10s
+all tests | 32 passed in 0.14s
