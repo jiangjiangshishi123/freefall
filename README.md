@@ -344,6 +344,8 @@ The on-device Canary model uses this setting for English (`en`), French (`fr`), 
 
 If screen capture cannot start, the overlay says why. Check Screen Recording for Freefall under System Settings > Privacy & Security; after granting it, quit and reopen Freefall, since macOS applies the permission only to a new launch. In Private mode, select an app and keep its window visible on the current desktop, then reconnect. Private mode never falls back to sharing your whole display.
 
+**Memory.** In Settings → Privacy, Memory shows how many saved entries the current summary leaves out. Freefall takes stated preferences first, then recent tasks, stopping before the first entry that would exceed 1,500 Unicode code points. The remaining entries stay saved. If even the first entry is too long, a fixed notice keeps Memory on without including any saved text.
+
 **Four modes.** Pick one in the popover.
 
 <p align="center">

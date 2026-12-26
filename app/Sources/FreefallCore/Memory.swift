@@ -93,12 +93,32 @@ public final class MemoryStore {
     /// The short context the planner gets ("" when empty).
     public func context() -> String { Self.context(contents) }
 
-    public static func context(_ c: Contents) -> String {
-        guard !c.isEmpty else { return "" }
-        var lines: [String] = []
-        if !c.preferences.isEmpty { lines.append("Stated preferences: " + c.preferences.map(\.text).joined(separator: " | ")) }
-        if !c.tasks.isEmpty { lines.append("Recent tasks (newest first): " + c.tasks.map(\.text).joined(separator: " | ")) }
-        return lines.joined(separator: "\n").prefixScalars(maxContextChars)  // well under WireLimits.memoryChars
+    public static func context(_ c: Contents) -> String { summary(c).text }
+
+    public var omittedContextEntries: Int { Self.summary(contents).omitted }
+
+    /// Stop at the first entry that would be cut short. Filling a gap with a
+    /// later entry could send something outside the original summary.
+    private static func summary(_ c: Contents) -> (text: String, omitted: Int) {
+        var remaining = maxContextChars
+        var omitted = c.preferences.count + c.tasks.count
+        var text = ""
+        for (heading, entries) in [("Stated preferences: ", c.preferences), ("Recent tasks (newest first): ", c.tasks)] {
+            var separator = (text.isEmpty ? "" : "\n") + heading
+            for entry in entries {
+                let size = separator.unicodeScalars.count + entry.text.unicodeScalars.count
+                guard size <= remaining else {
+                    // A single entry can have many scalars per character. An
+                    // empty memory.set would clear the session's task history.
+                    return (text.isEmpty ? "[No complete memory entry fits.]" : text, omitted)
+                }
+                text += separator + entry.text
+                remaining -= size
+                omitted -= 1
+                separator = " | "
+            }
+        }
+        return (text, 0)
     }
 
     /// "Remember that I use Arc", "I prefer dark mode", "always reply in French".
