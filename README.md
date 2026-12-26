@@ -435,6 +435,8 @@ With `run --voice-file`, the decision model checks whether you were addressing F
 
 Speech-to-text (`--stt`) for push to talk: `openai:gpt-4o-mini-transcribe` by default, `deepseek:asr`, `gemini:<model>`, or on this computer, with no key (table below). `freefall serve` and the app use `deepseek:asr` by themselves when DeepSeek is the model and no OpenAI key is set.
 
+If you leave `stt` unset and the default recognizer is unavailable, push to talk tries downloaded models in the order below until one starts. Only that fallback receives the recording, even if transcription fails or returns no text. If none can start, `brain.log` lists the model names. An explicit `stt` choice keeps its existing single fallback.
+
 | Model | Download | Notes |
 |---|---|---|
 | `parakeet:v3` | 670 MB | recommended, 25 European languages |

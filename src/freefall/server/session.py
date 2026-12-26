@@ -840,6 +840,35 @@ class Session:
                 return  # a bad setting or STT: transcribe at release as before
         self.early.feed(payload, self.audio)
 
+    async def _downloaded_speech(self, cause: Exception):
+        """Find a local fallback without giving the recording to any candidate.
+
+        A model can be installed but fail to load. Only the automatic route
+        can look past it. An explicit speech choice keeps its one fallback.
+        """
+        automatic = "stt" not in self.cfg.named and not voice_stays_local(self.cfg)
+        failed: list[str] = []
+        while spec := await asyncio.to_thread(local_speech.downloaded, exclude={self.cfg.stt, *failed}):
+            try:
+                local = make_stt(spec, self.cfg)
+                if automatic and isinstance(local, local_speech.LocalTranscription):
+                    await local.warm()
+            except Exception:
+                if not automatic:
+                    raise cause from None
+                failed.append(spec)
+                log(f"push to talk: {spec} could not start on this computer")
+                continue
+            log(f"push to talk: configured speech failed ({type(cause).__name__}), using {spec} on this computer")
+            return local
+        if not failed:
+            raise cause
+        which = failed[0] if len(failed) == 1 else f"{len(failed)} speech models"
+        raise LocalSpeechError(
+            f"{which} could not start.",
+            f"Configured speech failed ({type(cause).__name__}). Could not start {', '.join(failed)}. See Settings > Voice.",
+        ) from None
+
     async def transcribe(self, pcm: bytes) -> str:
         """The configured speech-to-text. When it cannot transcribe (no key,
         voice kept local, model not ready, or it failed), a speech model
@@ -851,14 +880,9 @@ class Session:
         except AudioTooLong:
             raise
         except Exception as exc:
-            spec = local_speech.downloaded(exclude=self.cfg.stt)
-            if spec is None:
-                raise
-            log(
-                f"push to talk: {self.cfg.stt} could not transcribe ({type(exc).__name__}); using {spec} on this computer"
-            )
+            local = await self._downloaded_speech(exc)
             try:
-                return await make_stt(spec, self.cfg).transcribe(pcm, 24000)
+                return await local.transcribe(pcm, 24000)
             except Exception:
                 raise exc from None
 
