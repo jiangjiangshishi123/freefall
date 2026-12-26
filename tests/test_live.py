@@ -14,13 +14,14 @@ from PIL import Image
 from freefall.config import Config
 from freefall.elements import ElementStore
 from freefall.live import Resolver, make_backend, match_ax
-from freefall.live.agent import LiveAgent, act_failed, voiced
+from freefall.live.agent import QUEUED_AFTER_DENY, LiveAgent, act_failed, voiced
 from freefall.live.base import LiveEvent, Usage, resample_pcm16
 from freefall.live.fake import FakeLiveBackend
 from freefall.live.gemini import GeminiLiveBackend, usage_from
 from freefall.live.openai import OpenAIRealtimeBackend
 from freefall.live.openai import usage_from as oa_usage
-from freefall.server.session import Session
+from freefall.live.qwen import QwenOmniBackend
+from freefall.server.session import HEADER, Session
 from freefall.types import Frame
 
 FIXTURE = [
@@ -127,6 +128,157 @@ def test_gemini_events_parsing():
     assert kinds[-1][0] == "closed"
 
 
+def _gemini_events(msgs):
+    b = GeminiLiveBackend(api_key="k")
+    b.session = StubGeminiSession(msgs)
+
+    async def run():
+        return [e async for e in b.events()]
+
+    return asyncio.run(run())
+
+
+def _heard(msgs):
+    return [(e.text, e.final) for e in _gemini_events(msgs) if e.kind == "transcript_in"]
+
+
+def test_gemini_final_transcript_is_the_whole_utterance():
+    # Google's own transcription test (#1807): "finished" marks the last piece.
+    said = [
+        {"serverContent": {"inputTranscription": {"text": "hello", "finished": False}}},
+        {"serverContent": {"inputTranscription": {"text": " world", "finished": True}}},
+    ]
+    assert _heard(said) == [("hello", False), ("hello world", True)]
+
+
+def test_gemini_final_transcript_with_no_text_closes_the_utterance():
+    said = [
+        {"serverContent": {"inputTranscription": {"text": "open"}}},
+        {"serverContent": {"inputTranscription": {"text": " mail"}}},
+        {"serverContent": {"inputTranscription": {"finished": True}}},
+        {"serverContent": {"inputTranscription": {"finished": True}}},
+    ]
+    assert _heard(said) == [("open", False), (" mail", False), ("open mail", True)]
+
+
+def test_gemini_utterances_never_run_together():
+    said = [
+        {"serverContent": {"inputTranscription": {"text": "one", "finished": True}}},
+        {"serverContent": {"inputTranscription": {"text": "two"}}},
+        {"voiceActivity": {"type": "ACTIVITY_START"}},
+        {"serverContent": {"inputTranscription": {"text": "three", "finished": True}}},
+    ]
+    finals = [text for text, final in _heard(said) if final]
+    assert finals == ["one", "three"]
+
+
+def test_gemini_words_sent_before_turn_complete_stay_in_the_caption():
+    # Input transcription has no guaranteed ordering with the other server
+    # messages (Live API reference): talking over the model, the first words
+    # can arrive before the interrupted turn's turnComplete.
+    said = [
+        {"serverContent": {"interrupted": True}},
+        {"serverContent": {"inputTranscription": {"text": "wait,"}}},
+        {"serverContent": {"turnComplete": True}},
+        {"serverContent": {"inputTranscription": {"text": " stop", "finished": True}}},
+    ]
+    finals = [text for text, final in _heard(said) if final]
+    assert finals == ["wait, stop"]
+
+
+def _live_captions(events):
+    """(text, final) of each user caption LiveAgent sends the app for these backend events."""
+
+    async def run():
+        s = Session(Config(provider="fake:scripted", decider="local", grounder=""), ws=AsyncMock())
+        agent = LiveAgent(s, FakeLiveBackend(), None, None)
+        try:
+            for ev in events:
+                if ev.kind in ("transcript_in", "turn_complete"):
+                    await agent._on_event(ev)
+        finally:
+            await s.close()
+        return [json.loads(c.args[0]) for c in s.ws.send.await_args_list]
+
+    return [
+        (e["data"]["text"], e["data"]["final"])
+        for e in asyncio.run(run())
+        if e["type"] == "live.transcript" and e["data"]["role"] == "user"
+    ]
+
+
+def test_live_agent_shows_the_whole_gemini_caption():
+    """The last caption the Mac overlay shows keeps the first word (#1807)."""
+    said = _gemini_events(
+        [
+            {"serverContent": {"inputTranscription": {"text": "hello", "finished": False}}},
+            {"serverContent": {"inputTranscription": {"text": " world", "finished": True}}},
+        ]
+    )
+    assert _live_captions(said) == [("hello", False), ("hello world", True)]
+
+
+def test_a_new_utterance_never_shows_the_last_ones_words():
+    """A final caption ends the utterance: the next partial starts a new caption,
+    even when no ACTIVITY_START comes in between."""
+    said = _gemini_events(
+        [
+            {"serverContent": {"inputTranscription": {"text": "上句。", "finished": True}}},
+            {"serverContent": {"turnComplete": True}},
+            {"serverContent": {"inputTranscription": {"text": "下"}}},
+            {"serverContent": {"inputTranscription": {"text": "句。", "finished": True}}},
+        ]
+    )
+    assert _live_captions(said) == [("上句。", True), ("下", False), ("下句。", True)]
+
+
+def _stops(pieces):
+    """Does a full-duplex LiveAgent stop when Gemini sends these pieces, the
+    last one marked `finished`? An empty last piece is a `finished` with no text."""
+    msgs = [{"serverContent": {"inputTranscription": {"text": p}}} for p in pieces[:-1]]
+    msgs.append({"serverContent": {"inputTranscription": {"text": pieces[-1], "finished": True}}})
+    events = _gemini_events(msgs)
+
+    async def run():
+        s = Session(Config(provider="fake:scripted", decider="local", grounder=""), ws=AsyncMock())
+        agent = LiveAgent(s, FakeLiveBackend(), None, None)
+        agent.duplex = True
+        agent._spoken_stop = AsyncMock()
+        try:
+            for ev in events:
+                if ev.kind == "transcript_in":
+                    await agent._on_event(ev)
+        finally:
+            await s.close()
+        return agent._spoken_stop.await_count == 1
+
+    return asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "pieces",
+    [
+        # The final is the whole utterance; its last piece is still a stop.
+        ["wait ", "stop"],
+        ["no, ", "stop"],
+        ["I said ", "stop"],
+        ["please ", "stop"],
+        ["stop"],
+        # A stop split in two, and a `finished` with no text after it.
+        ["st", "op"],
+        ["stop", ""],
+        ["wait ", "stop", ""],
+    ],
+)
+def test_gemini_spoken_stop_checks_the_utterance_and_its_last_piece(pieces):
+    assert _stops(pieces)
+
+
+@pytest.mark.parametrize("pieces", [["stop ", "the timer"], ["open ", "mail"], ["don't stop ", "now"]])
+def test_gemini_a_request_with_stop_in_it_is_not_a_stop(pieces):
+    assert not _stops(pieces)
+
+
 @pytest.mark.parametrize("backend", [GeminiLiveBackend, OpenAIRealtimeBackend])
 def test_live_uses_system_socks_proxy(backend, monkeypatch):
     from python_socks.async_.asyncio import Proxy
@@ -189,6 +341,40 @@ def test_openai_session_update_has_tools_and_vad():
     assert b.prefers_crops and b.max_fps <= 1
 
 
+def test_openai_dispatches_only_completed_function_calls():
+    def call(call_id, status):
+        fields = dict(call_id=call_id, name="say", arguments='{"text":"hello"}')
+        yield dict(type="response.function_call_arguments.done", **fields)
+        yield dict(type="response.output_item.done", item=dict(type="function_call", status=status, **fields))
+
+    messages = [
+        *call("c1", "completed"),
+        *call("c2", "incomplete"),
+        dict(type="response.done", response=dict(status="cancelled")),
+        *call("c3", "completed"),
+        dict(type="response.done", response=dict(status="completed")),
+    ]
+
+    async def run():
+        b = OpenAIRealtimeBackend(api_key="k")
+        b._ws = Mock(recv=AsyncMock(side_effect=map(json.dumps, messages)))
+        events = b.events()
+        assert await anext(events) == LiveEvent("tool_call", call_id="c1", name="say", args={"text": "hello"})
+        assert await anext(events) == LiveEvent("interrupted")
+        assert await anext(events) == LiveEvent("turn_complete")
+        assert await anext(events) == LiveEvent("tool_call", call_id="c3", name="say", args={"text": "hello"})
+        assert await anext(events) == LiveEvent("turn_complete")
+
+    asyncio.run(run())
+
+
+def test_qwen_dispatches_on_arguments_done():
+    b = QwenOmniBackend(api_key="k")
+    call = dict(type="response.function_call_arguments.done", call_id="c1", name="say", arguments='{"text":"hi"}')
+    b._ws = Mock(recv=AsyncMock(side_effect=[json.dumps(call)]))
+    assert asyncio.run(anext(b.events())) == LiveEvent("tool_call", call_id="c1", name="say", args={"text": "hi"})
+
+
 @pytest.mark.parametrize(("limit", "expected"), [(1, "FFFFF"), (2, "FCFFC"), (3, "FCCFC")])
 def test_openai_crops_keep_a_full_screen_in_context(limit, expected):
     from freefall.live.agent import LiveAgent
@@ -208,6 +394,7 @@ def test_openai_crops_keep_a_full_screen_in_context(limit, expected):
         session = Mock()
         session.ring.wait_for = AsyncMock(side_effect=frames)
         session.ring.newest.side_effect = frames
+        session.frame_hold.return_value = None  # no frame is held
         backend = OpenAIRealtimeBackend(api_key="k")
         backend.keep_images = limit
         backend._ws = AsyncMock()
@@ -318,6 +505,33 @@ def test_live_wakes_on_a_matching_table_but_uses_fresh_coordinates(monkeypatch, 
     asyncio.run(run())
 
 
+def test_live_start_keeps_a_command_started_during_connect(monkeypatch):
+    async def run():
+        s, _ = local_session()
+        s.local = False
+        pending = asyncio.Event()
+
+        async def emit(kind, **data):
+            if kind == "computer.commands":
+                pending.set()
+
+        s.emit = emit
+        monkeypatch.setattr(FakeLiveBackend, "connect", lambda *_: asyncio.wait_for(pending.wait(), 2))
+        action = asyncio.create_task(s.call("act", lines=["hold shift"]))
+        try:
+            await s.live_start()
+            assert s.live is not None and s.status == "Working"
+            assert s.held == {"shift"}
+            s.resolve(s.cmd_id, {"ok": True})
+            assert "(ok" in (await asyncio.wait_for(action, 2))[-1]
+            assert s.status == "Listening" and not s.held
+        finally:
+            await s.close()
+            await asyncio.gather(action, return_exceptions=True)
+
+    asyncio.run(run())
+
+
 def test_provider_disconnect_releases_live_session_for_restart():
     async def run():
         s, _ = local_session()
@@ -341,6 +555,48 @@ def test_provider_disconnect_releases_live_session_for_restart():
             await s.live_stop()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("text", ["draft notes", "scroll down"])
+@pytest.mark.parametrize("disconnect", [False, True])
+def test_live_close_finishes_cancelled_delegate(monkeypatch, text, disconnect):
+    from freefall.providers.fake import FakeProvider
+
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: FakeProvider(script="wait 100\n"))
+
+    async def run():
+        s, _ = local_session()
+        sent = asyncio.Event()
+        states = []
+
+        async def emit(kind, **data):
+            if kind == "computer.commands":
+                sent.set()  # Leave the command waiting for its acknowledgement.
+            elif kind == "task.updated":
+                states.append(data["state"])
+
+        s.local = False
+        s.emit = emit
+        s.ws = object()  # publish_tasks sends only to a connected client
+        try:
+            await s.live_start()
+            agent = s.live
+            await agent.tool_task("delegate", text)
+            await sent.wait()
+            if disconnect:
+                await agent.backend.q.put(LiveEvent("closed"))
+                await agent.loops[0]
+            else:
+                await s.live_stop()
+            await asyncio.wait({s.job})
+            assert s.job.cancelled() and s.tasks.active() is None
+            assert states == ["active", "stopped"]
+            assert s.current is None and not s.turn_busy() and not s.pending
+            assert s.status == "Listening"
+        finally:
+            await s.close()
+
+    asyncio.run(asyncio.wait_for(run(), 2))
 
 
 def test_live_ignores_unchanged_and_unrelated_tables(monkeypatch):
@@ -485,6 +741,87 @@ def test_frame_pacing_fast_when_speaking_slow_when_idle():
 
     idle, talking = asyncio.run(run())
     assert idle == 3.0 and talking == 1.0
+
+
+def test_live_warns_once_per_audio_backlog_and_keeps_listening():
+    async def run():
+        s, _ = local_session()
+        s.ws = AsyncMock()
+        await s.live_start()
+        agent = s.live
+        sent = []
+        entered, release, drained = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def stalled_send(pcm, rate):
+            assert rate == 24000
+            if pcm == b"\x01\x00":
+                entered.set()
+                await release.wait()
+                release.clear()
+            sent.append(pcm)
+            if agent.audio_q.empty():
+                drained.set()
+
+        agent.backend.send_audio = stalled_send
+
+        def errors():
+            frames = (json.loads(c.args[0]) for c in s.ws.send.await_args_list)
+            return [e["data"] for e in frames if e["type"] == "error"]
+
+        seq = 0
+
+        async def send(sample):
+            nonlocal seq
+            seq += 1
+            await s.receive(HEADER.pack(2, 0.0, seq) + bytes([sample, 0]))
+
+        try:
+            for burst in range(2):
+                drained.clear()
+                entered.clear()
+                await send(1)
+                await asyncio.wait_for(entered.wait(), 2)
+                await send(1)  # stall again as soon as one queue slot opens
+                for _ in range(agent.audio_q.maxsize - 1):
+                    await send(2)
+                assert len(errors()) == burst
+                await send(3)
+                await send(3)
+                assert len(errors()) == burst + 1
+                assert errors()[-1] == {"code": "audio", "message": "Live lost audio. Check before retrying."}
+                entered.clear()
+                release.set()
+                await asyncio.wait_for(entered.wait(), 2)
+                await send(2)  # fills that one slot
+                await send(3)
+                assert len(errors()) == burst + 1
+                assert s.live is agent and not s.audio
+                release.set()
+                await asyncio.wait_for(drained.wait(), 2)
+            assert sent == ([b"\x01\x00"] * 2 + [b"\x02\x00"] * agent.audio_q.maxsize) * 2
+            assert agent.summary()["errors"] == ["Live audio queue full. Dropped 6 chunks."]
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_live_summary_counts_lost_audio_without_a_client():
+    async def run():
+        s, _ = local_session()
+        await s.live_start()
+        agent = s.live
+        try:
+            for seq in range(agent.audio_q.maxsize):
+                s.media(HEADER.pack(2, 0.0, seq) + b"\x01\x00")
+            s.media(HEADER.pack(2, 0.0, 1000))  # no samples to lose
+            assert agent.summary()["errors"] == []
+            s.media(HEADER.pack(2, 0.0, 1001) + b"\x02\x00")
+            assert agent.summary()["errors"] == ["Live audio queue full. Dropped 1 chunk."]
+        finally:
+            await s.close()
+
+    asyncio.run(run())
 
 
 def test_live_protocol_events_route_audio_and_stop():
@@ -740,6 +1077,7 @@ def test_tool_act_stops_after_a_refused_confirm_on_a_name_that_says_ok():
         agent.s = s
         agent.refs = {}
         agent.act_lock = asyncio.Lock()
+        agent.denials = 0
         agent.last_act_t = None
         seen = []
 
@@ -766,6 +1104,7 @@ def test_tool_act_does_not_stop_after_typing_those_words():
         agent.s = s
         agent.refs = {}
         agent.act_lock = asyncio.Lock()
+        agent.denials = 0
         agent.last_act_t = None
         seen = []
 
@@ -872,7 +1211,20 @@ def live_confirm_session(monkeypatch):
     from freefall.safety.gate import SafetyGate, Verdict
     from freefall.server import dispatch
 
-    async def risky(self, cmd, frame=None, context="", under="", targets=(), held=()):
+    async def risky(
+        self,
+        cmd,
+        frame=None,
+        context="",
+        under="",
+        targets=(),
+        held=(),
+        app=None,
+        screen=(),
+        blind="",
+        focus=(),
+        request=None,
+    ):
         return Verdict("confirm", "risk 0.90 >= 0.6", 0.9)
 
     monkeypatch.setattr(SafetyGate, "assess", risky)
@@ -917,7 +1269,13 @@ def test_a_pending_live_confirmation_blocks_every_other_action_and_stop_clears_i
                         await s.start(text, user=True)
                 assert not (await s.live.tool_task("delegate", "send the invoice"))["ok"]
                 assert (await asyncio.create_task(s.live_act(["press return"])))[0].startswith("busy")
-                assert not (await asyncio.create_task(s.live.tool_draw(["draw box 1 1 20 20"])))["ok"]
+                # A valid Live draw waits behind the pending act: nothing is drawn or asked.
+                await s.live._on_event(
+                    LiveEvent("tool_call", call_id="d1", name="draw", args={"lines": ["box 1 1 20 20"]})
+                )
+                (drawing,) = s.live.tasks - {act}
+                await asyncio.sleep(0.05)
+                assert not drawing.done() and s.acting_owner is act
                 with pytest.raises(ValueError, match="busy"):
                     await s.insert_answer("hello")
                 with pytest.raises(ValueError, match="busy"):
@@ -926,7 +1284,7 @@ def test_a_pending_live_confirmation_blocks_every_other_action_and_stop_clears_i
                     await s.call("set_mode", mode="dry-run")
                 await s.stop()
                 # Stop waited for the Live batch: the turn is free and the question is gone.
-                assert act.done() and not s.acting and ask["confirm_id"] not in s.pending
+                assert act.done() and drawing.done() and not s.acting and ask["confirm_id"] not in s.pending
                 s.idle()
                 # A late "yes" for the dropped question runs nothing.
                 await s.receive(
@@ -959,10 +1317,13 @@ def test_live_stop_tool_cancels_delegated_job_and_allows_followup():
             async with asyncio.timeout(3):
                 task = await s.live.tool_task("delegate", "scroll down")
                 first = await commands.get()
+                # A valid draw line while the delegated task holds the turn is refused as busy.
+                drawn = await s.live.tool_draw(["box 1 1 20 20"])
+                assert not drawn["ok"] and drawn["done"][0].startswith("busy"), drawn
                 # Dispatch through Live so the stop call itself is in the set of active tools.
                 await s.live._on_event(LiveEvent("tool_call", call_id="stop", name="task", args={"op": "stop"}))
                 await asyncio.gather(*s.live.tasks, return_exceptions=True)
-                assert ("task", {"ok": True}) in s.live.backend.results
+                assert s.live.backend.results == [("task", {"ok": True})], s.live.backend.results
                 assert s.job.cancelled() and not s.pending and not s.stopping
                 assert (await s.call("task_status", id=task["task_id"]))["state"] == "stopped"
 
@@ -975,6 +1336,85 @@ def test_live_stop_tool_cancels_delegated_job_and_allows_followup():
                 await s.receive(json.dumps(dict(type="computer.command.results", data=dict(results=[ack]))))
                 await s.job
                 assert [line for _, _, line in s.acted] == [second["line"]]
+                s.idle()
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_a_denied_live_act_drops_the_acts_and_draws_queued_behind_it(monkeypatch):
+    async def run():
+        s, sent = live_confirm_session(monkeypatch)
+        await s.live_start()
+        try:
+            async with asyncio.timeout(5):
+                calls = [
+                    ("a1", "act", ['type "pay now"']),
+                    ("a2", "act", ["press return"]),
+                    ("d1", "draw", ["box 1 1 20 20"]),
+                ]
+                for cid, name, lines in calls:
+                    await s.live._on_event(LiveEvent("tool_call", call_id=cid, name=name, args={"lines": lines}))
+                ask = await next_of(sent, "confirm.request")
+                await s.receive(
+                    json.dumps(dict(type="confirm.reply", data=dict(confirm_id=ask["confirm_id"], approved=False)))
+                )
+                await asyncio.gather(*s.live.tasks, return_exceptions=True)
+                (denied, queued_act, queued_draw) = s.live.backend.results
+                assert denied[0] == "act" and not denied[1]["ok"] and "denied" in denied[1]["error"], denied
+                assert queued_act == ("act", {"ok": False, "done": [], "error": QUEUED_AFTER_DENY})
+                assert queued_draw == ("draw", {"ok": False, "done": [], "error": QUEUED_AFTER_DENY})
+                # Only the denied line was asked about, and nothing reached the app.
+                assert all(k != "confirm.request" for k, _ in list(sent._queue))
+                assert all(k != "computer.commands" for k, _ in list(sent._queue))
+                assert not s.acting
+                s.idle()
+                # An act the model sends after the deny is asked about as usual.
+                await s.live._on_event(
+                    LiveEvent("tool_call", call_id="a3", name="act", args={"lines": ["press return"]})
+                )
+                again = await next_of(sent, "confirm.request")
+                assert again["confirm_id"] != ask["confirm_id"]
+                await s.stop()
+            assert not s.acted
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_stop_does_not_wait_long_for_a_stalled_live_tool_reply(monkeypatch):
+    """A cancelled Live tool lets go of the turn, then sends "stopped by the
+    user"; a stalled provider socket must not hold stop for that send."""
+    from freefall.server import session as session_mod
+
+    monkeypatch.setattr(session_mod, "LIVE_TOOL_STOP_WAIT_S", 0.2)
+
+    async def run():
+        s, sent = live_confirm_session(monkeypatch)
+        await s.live_start()
+        stalled = asyncio.Event()
+
+        async def send_tool_result(call_id, name, result):
+            stalled.set()
+            await asyncio.Event().wait()  # the socket never drains
+
+        s.live.backend.send_tool_result = send_tool_result
+        try:
+            async with asyncio.timeout(5):
+                await s.live._on_event(
+                    LiveEvent("tool_call", call_id="a1", name="act", args={"lines": ['type "pay now"']})
+                )
+                (act,) = s.live.tasks
+                await next_of(sent, "confirm.request")
+                loop = asyncio.get_running_loop()
+                t0 = loop.time()
+                await s.stop()
+                assert loop.time() - t0 < 1.5
+                # The reply is still stuck, but the turn is free.
+                await stalled.wait()
+                assert not act.done() and not s.acting and not s.stopping
                 s.idle()
         finally:
             await s.close()
@@ -1140,6 +1580,7 @@ def test_live_missing_key_keeps_session_available_for_retry(monkeypatch, capsys)
 
     async def run():
         s, _ = local_session()
+        s.owner = True  # the app that started the brain names the user's Live choice
         s.emit = AsyncMock()
         try:
             spec = "gemini-live:gemini-4-live"
@@ -1149,6 +1590,7 @@ def test_live_missing_key_keeps_session_available_for_retry(monkeypatch, capsys)
             assert event.args == ("live.state",) and event.kwargs["on"] is False
             assert event.kwargs["provider"] == spec
             assert "GEMINI_API_KEY" in event.kwargs["error"]
+            assert event.kwargs["error"].startswith("Live needs a Gemini API key: add one in Settings > Models")
             await s.receive(json.dumps({"type": "live.start", "data": {}}))
             assert s.live is not None
         finally:

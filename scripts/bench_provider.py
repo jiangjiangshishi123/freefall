@@ -126,13 +126,14 @@ async def probe(vendor: str, scenario: str) -> dict:
         return dict(row, verdict="not_applicable")
     body = {}
     frame = image_frame()
+    timeout = httpx.ReadTimeout("fixture timeout") if scenario == "timeout" else None
 
     def reply(request):
         body.update(json.loads(request.content))
         if scenario == "refused":
             return httpx.Response(403, json={"error": {"message": "fixture refusal"}})
-        if scenario == "timeout":
-            raise httpx.ReadTimeout("fixture timeout")
+        if timeout is not None:
+            raise timeout
         stream = "".join("data: " + json.dumps(event) + "\n\n" for event in events(wire, scenario))
         return httpx.Response(200, text=stream + "data: [DONE]\n\n", headers={"content-type": "text/event-stream"})
 
@@ -162,8 +163,11 @@ async def probe(vendor: str, scenario: str) -> dict:
                 chunks += 1
                 commands.extend(parser.feed(chunk))
             commands.extend(parser.flush())
-        except ProviderError:
-            error = "provider_error"
+        except ProviderError as exc:
+            # Responses now wraps transport errors. Only credit the exact
+            # injected timeout, never a similar-looking error message.
+            inner = exc.__cause__ if exc.__cause__ is not None else exc.__context__
+            error = "timeout" if timeout is not None and inner is timeout else "provider_error"
         except (TimeoutError, httpx.TimeoutException):
             error = "timeout"
         finally:

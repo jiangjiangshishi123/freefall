@@ -108,3 +108,24 @@ def test_register_an_existing_compatible_adapter(monkeypatch):
     monkeypatch.setitem(bench.PROFILES, "ollama", "chat")
     data = asyncio.run(bench.report(["ollama"]))
     assert data["summary"]["passed"] == 6 and not data["summary"]["failed"]
+
+
+def test_wrapped_timeout_is_recognized_without_exposing_its_message():
+    row = asyncio.run(bench.probe("openai", "timeout"))
+    assert row["error"] == "timeout" and row["verdict"] == "passed"
+    assert "fixture timeout" not in json.dumps(row)
+    refused = asyncio.run(bench.probe("openai", "refused"))
+    assert refused["error"] == "provider_error" and refused["verdict"] == "passed"
+
+
+@pytest.mark.parametrize("other", [None, httpx.ReadTimeout("different timeout")])
+def test_similar_error_without_the_injected_failure_is_not_a_pass(monkeypatch, other):
+    class Broken(OpenAICompatibleProvider):
+        async def stream(self, *args, **kwargs):
+            raise bench.ProviderError("OpenAI Responses: ReadTimeout") from other
+            yield ""
+
+    monkeypatch.setattr(bench, "get_provider", lambda *_: Broken("mock", None, "http://127.0.0.1:1"))
+    row = asyncio.run(bench.probe("openai", "timeout"))
+    assert row["error"] == "provider_error"
+    assert "error" in row["failures"] and row["verdict"] == "failed"

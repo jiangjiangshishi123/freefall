@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 
 from .act.keys import parse_combo
@@ -110,6 +111,8 @@ _BROWSER_NAMES = frozenset(
         "zen browser",
         "duckduckgo",
         "librewolf",
+        "tor browser",
+        "mullvad browser",
         "waterfox",
         "floorp",
         "vivaldi",
@@ -212,7 +215,25 @@ def match(
         rest = match_open[1]
         quoted = _quoted(rest)
         if quoted is not None or not any(c.isspace() for c in rest):
-            if link := instant_link(quoted or rest):
+            link = instant_link(quoted or rest)
+            # A dictated sentence ends in a full stop: "Open Amazon.com."
+            # Retry an unquoted bare name without one trailing period, and
+            # keep the result only when it is an https link to a host with a
+            # real TLD. Quoted addresses and anything with a path, query or
+            # fragment keep the period, which may belong to the address.
+            # App names win: "Notes." and "Safari.app." are no host, so they
+            # stay app names below. The retry runs before accepting a
+            # scheme-like reading ("example.org:8443." reads as a scheme).
+            if (
+                quoted is None
+                and rest.endswith(".")
+                and not any(c in rest for c in "/#?")
+                and (link is None or not link.startswith("https://"))
+            ):
+                retry = instant_link(rest[:-1])
+                if retry is not None and retry.startswith("https://"):
+                    link = retry
+            if link:
                 return Intent("open", text=link)
     s = request.replace("’", "'").rstrip(" .!").strip()
     if not s:
@@ -229,7 +250,10 @@ def match(
 
     # Quoted words are text to act on, never a shortcut ("search 'undo'").
     if not any(q in s for q in "\"'“”‘«»"):
-        m = _SHORTCUT.match(low.lstrip("¡¿").strip())
+        # Dictation and some keyboards send decomposed accents ("atra" plus a
+        # combining acute), which the phrases below never match. Normalise
+        # only this copy: the text that gets typed must stay as it was sent.
+        m = _SHORTCUT.match(unicodedata.normalize("NFC", low).lstrip("¡¿").strip())
         if m and m.lastgroup:
             if m.lastgroup in BROWSER_ONLY and not is_browser(app):
                 # Not here, and not as anything else either: "open the find
@@ -391,6 +415,10 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
     raise InstantError(f"unknown instant command {k!r}")
 
 
+def _finite_number(v: object) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
 def pointer_in_frame(gx: float, gy: float, frame, displays: dict) -> tuple[int, int] | None:
     """Global Quartz point -> pixels of `frame`, or None when outside it.
 
@@ -398,20 +426,23 @@ def pointer_in_frame(gx: float, gy: float, frame, displays: dict) -> tuple[int, 
     global points; a whole-display frame maps through its display's origin
     and size from `session.create`.
     """
-    if not (isinstance(gx, (int, float)) and isinstance(gy, (int, float)) and math.isfinite(gx) and math.isfinite(gy)):
+    if not (_finite_number(gx) and _finite_number(gy)):
         return None
     region = frame.meta.get("region")
-    if isinstance(region, list) and len(region) == 4 and all(isinstance(v, (int, float)) for v in region):
+    if isinstance(region, list) and len(region) == 4 and all(_finite_number(v) for v in region):
         ox, oy, w_pt, h_pt = region
     else:
         d = displays.get(frame.meta.get("display"))
         if not d:
             return None
         try:
-            ox, oy = float(d["origin"][0]), float(d["origin"][1])
-            w_pt, h_pt = float(d["width_pt"]), float(d["height_pt"])
-        except (KeyError, IndexError, TypeError, ValueError):
+            ox, oy = d["origin"][0], d["origin"][1]
+            w_pt, h_pt = d["width_pt"], d["height_pt"]
+        except (KeyError, IndexError, TypeError):
             return None
+        if not all(_finite_number(v) for v in (ox, oy, w_pt, h_pt)):
+            return None
+        ox, oy, w_pt, h_pt = float(ox), float(oy), float(w_pt), float(h_pt)
     if not (w_pt > 0 and h_pt > 0):
         return None
     lx, ly = gx - ox, gy - oy
