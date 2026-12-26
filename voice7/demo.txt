@@ -1,0 +1,35 @@
+Main a85dec96 | Spoken Guide follow-up on a synthetic report, same planner and Memory on
+
+Client acknowledged 655 characters then point #2 "Filters"
+  follow-up has the label False | has the final sentence False
+  context length 600 | omission marked False
+Client acknowledged 655 characters then point #2 "Columns"
+  follow-up has the label False | has the final sentence False
+  context length 600 | omission marked False
+Identical follow-up content after omitting task ID and frame timestamp True
+Short answer control
+Client acknowledged 30 characters then point #2 "Filters"
+  follow-up has the label True | has the final sentence True
+  context length 69 | omission marked False
+
+Same six tests | English, Chinese, French, card only, short reply and Memory off
+    assert label in shown
+4 failed, 2 passed in 6.48s
+
+PR 84075042 | Keep acknowledged final words and explicit labels in the same budget
+
+Client acknowledged 655 characters then point #2 "Filters"
+  follow-up has the label True | has the final sentence True
+  context length 520 | omission marked True
+Client acknowledged 655 characters then point #2 "Columns"
+  follow-up has the label True | has the final sentence True
+  context length 520 | omission marked True
+Identical follow-up content after omitting task ID and frame timestamp False
+Short answer control
+Client acknowledged 30 characters then point #2 "Filters"
+  follow-up has the label True | has the final sentence True
+  context length 69 | omission marked False
+
+Same six tests | English, Chinese, French, card only, short reply and Memory off
+6 passed in 1.81s
+Synthetic frames, scripted planner, no microphone, desktop action or hosted model.
