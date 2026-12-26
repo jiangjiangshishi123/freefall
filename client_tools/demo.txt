@@ -1,0 +1,38 @@
+Main a85dec96    |   Real Python brain, fake:demo, synthetic desktops
+One --text request with three tasks. Client order is Linux, Windows.
+$ cargo test -p freefall-client-core --test brain_e2e -- --exact ...   (two list tests)
+running 2 tests
+task list: 0 of 3 done; task 1 asked you a question, so these did not start: open Notes; open Calendar. Run them again when ready
+assertion `left == right` failed: one demo reply per task on Linux and Windows
+  left: [1, 1]
+ right: [3, 3]
+  left: Ok(())
+ right: Err("task stopped")
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.55s
+
+PR 23ff6b29      |   Same two tests and fixtures
+$ cargo test -p freefall-client-core --test brain_e2e -- --exact ...   (two list tests)
+
+running 2 tests
+task list: 0 of 3 done; task 1 asked you a question, so these did not start: open Notes; open Calendar. Run them again when ready
+task list: 3 of 3 done
+task list: 3 of 3 done
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.39s
+
+
+$ python demo.py    (two command line clients using --fake and --mode dry-run)
+freefall-linux --fake --mode dry-run --text '1. show a dry run\n2. show a dry run again\n3. show a final dry run'
+task list: 3 of 3 done
+say: This is a dry run. I plan every click and key, and post nothing.
+say: This is a dry run. I plan every click and key, and post nothing.
+say: This is a dry run. I plan every click and key, and post nothing.
+log: task list: 3 tasks, 0 stopped
+exit 0 | demo replies 3 of 3
+freefall-windows --fake --mode dry-run --text '1. show a dry run\n2. show a dry run again\n3. show a final dry run'
+task list: 3 of 3 done
+say: This is a dry run. I plan every click and key, and post nothing.
+say: This is a dry run. I plan every click and key, and post nothing.
+say: This is a dry run. I plan every click and key, and post nothing.
+log: task list: 3 tasks, 0 stopped
+exit 0 | demo replies 3 of 3
