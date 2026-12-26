@@ -1,0 +1,22 @@
+Main d39501b3 | Explicit text file, real CLI parser, simulated handoff
+The OS limit check launches a no-op interpreter with synthetic text.
+One 1 MiB text argument | process launch refused E2BIG
+UTF-8 file           exit 2 handoffs 0 characters 0 tasks 0
+BOM and two lines    exit 2 handoffs 0 characters 0 tasks 0
+malformed byte       exit 2 handoffs 0 characters 0 tasks 0
+one byte too many    exit 2 handoffs 0 characters 0 tasks 0
+Confirmation, backend, provider and network attempts 0
+$ pytest tests/test_cli_text_file.py
+32 failed in 4.73s
+
+PR 25c76e97 | Only the path goes in the Freefall command line
+One 1 MiB text argument | process launch refused E2BIG
+UTF-8 file           exit 0 handoffs 1 characters 1048576 tasks 1
+BOM and two lines    exit 0 handoffs 1 characters 19 tasks 2
+malformed byte       exit 2 handoffs 0 characters 0 tasks 0
+one byte too many    exit 2 handoffs 0 characters 0 tasks 0
+Confirmation, backend, provider and network attempts 0
+$ pytest tests/test_cli_text_file.py
+32 passed in 0.95s
+
+A chosen file has the same planner and log visibility as one --text request.

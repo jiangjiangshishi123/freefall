@@ -1,0 +1,19 @@
+Local speech-model install with two small files totaling 5120 bytes
+Mock server, temporary destination and a simulated capacity limit. No real disk filling.
+
+Main d39501b3 | The 3072-byte volume fills after two requests
+
+Capacity 3072 GETs 2 bytes served 4096 result Cannot save the speech model: No space left on device
+Capacity 5120 GETs 2 bytes served 5120 result ready
+
+Regression tests for exact fit, staging, capacity changes, local copies, status and removal
+11 failed, 9 passed in 1.12s
+
+PR 041b9509 | Report the shortfall before any request, and let an exact fit proceed
+
+Capacity 3072 GETs 0 bytes served 0 result Not enough disk space for whisper:small. At least 5,120 bytes needed, 3,072 bytes free. Free at least 2,048 more bytes on the model volume and retry.
+Capacity 5120 GETs 2 bytes served 5120 result ready
+
+Regression tests for exact fit, staging, capacity changes, local copies, status and removal
+20 passed in 0.57s
+This is a lower bound. A later write can still fail if the volume changes.
