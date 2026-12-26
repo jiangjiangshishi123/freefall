@@ -1,0 +1,28 @@
+Main a85dec96    |    Local Python brain, scripted planner and simulated desktop
+Scripted response    done "Two invoices need review"
+freefall-linux brain last note = "Two invoices need review"
+  c_000000000001 ok=true | answer on stdout = no | exit 0
+freefall-windows brain last note = "Two invoices need review"
+  c_000000000001 ok=true | answer on stdout = no | exit 0
+$ cargo test -p freefall-client-core --test task_results
+test result: FAILED. 0 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+PR f5f7c6f0    |    Same model, same answer, explicit JSON output
+$ python verify.py demo   # both simulated clients with --result-json
+freefall-linux --fake --mode dry-run --result-json
+  {"mode":"dry-run","pending":0,"simulated":true,"tasks":[{"last_note":"Two invoices need review","state":"done","task_id":3214355687000001}]}
+  Diagnostics on stderr | exit 0
+freefall-windows --fake --mode dry-run --result-json
+  {"mode":"dry-run","pending":0,"simulated":true,"tasks":[{"last_note":"Two invoices need review","state":"done","task_id":3214355687000002}]}
+  Diagnostics on stderr | exit 0
+$ cargo test -p freefall-client-core --test task_results
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+$ cargo test -p freefall-client-core --lib task_results
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 82 filtered out; finished in 0.01s
