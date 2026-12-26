@@ -22,7 +22,7 @@ use crate::disclosure;
 use crate::fakes;
 use crate::owner;
 use crate::privacy::{CaptureScope, TargetBinding, WindowInfo, private_display};
-use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, DisplayInfo, Mode};
+use crate::protocol::{BrainEvent, CommandResult, DEFAULT_BRAIN_URL, DisplayInfo, Mode};
 use crate::session::{ANOTHER_FREEFALL, Client, ClientConfig, UserMonitor};
 use crate::transport::{Transport, WsTransport};
 
@@ -371,7 +371,46 @@ pub fn run_with_output(
     for line in log_lines("log", c.log.drain(..)) {
         output(line);
     }
+    if (outcome.is_err() || c.stopped()) && !c.results.is_empty() {
+        output(interrupted_summary(a.mode, a.fake, &c.results));
+    }
     outcome
+}
+
+/// A backend can fail after posting part of a command. Its error has no
+/// observed.via. Count the whole run, including commands before a final
+/// wait or say, without printing the command text or element details.
+fn interrupted_summary(mode: Mode, fake: bool, results: &[CommandResult]) -> String {
+    let (mut acknowledged, mut uncertain) = (0, 0);
+    for result in results {
+        let via = result
+            .observed
+            .as_ref()
+            .and_then(|o| o.get("via"))
+            .and_then(|v| v.as_str());
+        match (result.ok, via) {
+            (true, Some("noop" | "dry-run")) => {}
+            (true, Some("hid-events" | "pid-events" | "ax-press" | "ax-focus" | "ax-insert" | "ax-value")) => {
+                acknowledged += 1;
+            }
+            _ => uncertain += 1,
+        }
+    }
+    let note = if fake {
+        "The desktop was simulated. No real input was sent."
+    } else if mode.posts_nothing() {
+        "This mode sends no input."
+    } else if uncertain > 0 {
+        "Check the app before retrying. Even a failed command may have sent some input."
+    } else if acknowledged > 0 {
+        "Check the app before retrying to avoid repeating a change."
+    } else {
+        "Only non-input commands were reported."
+    };
+    format!(
+        "Run incomplete (mode={}). {note} Input acknowledgements={acknowledged}, failed or unknown commands={uncertain}.",
+        mode.as_str()
+    )
 }
 
 /// How long one keepalive read waits while the consent question is open.
@@ -463,6 +502,38 @@ fn wait_for_task<T: Transport>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interruption_advice_uses_only_the_mode_and_result_categories() {
+        let result = |via: &str| CommandResult {
+            cmd_id: "private".into(),
+            ok: true,
+            at: 0.0,
+            error: None,
+            observed: Some(serde_json::json!({"via":via, "element":{"title":"private"}, "planned":["private"]})),
+        };
+        let results = [
+            result("noop"),
+            result("ax-value"),
+            result("ax-press"),
+            result("private"),
+            CommandResult {
+                observed: None,
+                ..result("noop")
+            },
+        ];
+        let summary = interrupted_summary(Mode::Background, false, &results);
+        assert!(summary.contains("Input acknowledgements=2"), "{summary}");
+        assert!(summary.contains("failed or unknown commands=2"), "{summary}");
+        assert!(!summary.contains("private"));
+        for mode in [Mode::DryRun, Mode::Guide] {
+            let summary = interrupted_summary(mode, false, &[result("dry-run")]);
+            assert!(summary.contains("sends no input"), "{summary}");
+            assert!(!summary.contains("private"));
+        }
+        let fake = interrupted_summary(Mode::Background, true, &results);
+        assert!(fake.contains("simulated") && !fake.contains("retrying"), "{fake}");
+    }
 
     #[test]
     fn log_lines_prefix_each_line_and_count_repeats() {

@@ -218,6 +218,13 @@ token serves only the Freefall that started it, so a second launch while it
 runs (a second AppImage, Start menu entry or terminal run) is refused: the
 client says another Freefall is running and to close it first, and exits 3.
 
+After a stop, timeout or disconnect, both clients print a summary if any
+commands returned results. A successful wait or spoken reply counts as no
+input. An input acknowledgement means the backend returned success. Check
+what changed in the app before retrying, since a failed command may also
+have sent some of its input. For example, a double click can stop after
+the first click. This summary never triggers an automatic retry.
+
 Dependencies are pinned exactly in `Cargo.toml` and fixed with checksums in
 `Cargo.lock`; build with `--locked`. Add one only pinned, with a reason.
 Linux: `x11rb` 0.13.2, `zbus` 5.13.2 (pure Rust), `jpeg-encoder` 0.6.1 (pure
