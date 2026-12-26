@@ -1,0 +1,39 @@
+Main d39501b3  |  Any TCP listener can look like a brain. The chosen port is rejected.
+$ python guarded-repro.py   # Simulated OS branches and a boolean TCP fixture
+linux unrelated     exit 0 mock checks=1 claims_running=True target_match=True
+  Brain on 127.0.0.1:8765: running
+linux custom open   exit 2 mock checks=0 claims_running=False target_match=False
+linux custom closed exit 2 mock checks=0 claims_running=False target_match=False
+win32 unrelated     exit 0 mock checks=1 claims_running=True target_match=True
+win32 custom open   exit 2 mock checks=0 claims_running=False target_match=False
+win32 custom closed exit 2 mock checks=0 claims_running=False target_match=False
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
+$ python guarded-tests.py tests/test_doctor_brain_port.py
+24 failed, 1 passed in 0.37s
+
+PR 6a896a20  |  Check one local port. TCP alone does not identify the program.
+$ python guarded-repro.py   # Simulated OS branches and a boolean TCP fixture
+linux unrelated     exit 0 mock checks=1 claims_running=False target_match=True
+  Brain on 127.0.0.1:8765: TCP port open. The program listening here has not been identified. If the brain started on another port, use freefall doctor --port N with that number.
+linux custom open   exit 0 mock checks=1 claims_running=False target_match=True
+  Brain on 127.0.0.1:8799: TCP port open. The program listening here has not been identified. To check a brain you started here without sending a task, run freefall-linux --fake --brain ws://127.0.0.1:8799/v1/session
+linux custom closed exit 0 mock checks=1 claims_running=False target_match=True
+win32 unrelated     exit 0 mock checks=1 claims_running=False target_match=True
+win32 custom open   exit 0 mock checks=1 claims_running=False target_match=True
+win32 custom closed exit 0 mock checks=1 claims_running=False target_match=True
+  Brain on 127.0.0.1:8799: TCP connection failed. If the brain is not running, start it with freefall serve --port 8799 (Windows installer: freefall-brain.cmd --port 8799). To check a brain you started here without sending a task, run freefall-windows --fake --brain ws://127.0.0.1:8799/v1/session
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
+$ python guarded-tests.py tests/test_doctor_brain_port.py
+25 passed in 0.40s
+
+After combining the text ping and TCP summaries in one temporary tree
+$ python guarded-cases.py   # Full doctor with the selected port and explicit text targets
+default TCP fixture 1 discovery fixture 1 text fixture 0 unqualified success False
+empty TCP fixture 1 discovery fixture 1 text fixture 0 unqualified success False
+other TCP fixture 1 discovery fixture 1 text fixture 1 unqualified success False
+exact TCP fixture 1 discovery fixture 1 text fixture 1 unqualified success False
+Invalid ping options and offline config sources each made zero probe calls
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
+$ pytest tests/test_doctor_brain_port.py tests/test_doctor_ping_coverage.py
+46 passed in 0.54s
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
