@@ -352,9 +352,37 @@ struct PopoverView: View {
         .accessibilityValue("\(s.status.rawValue), \(String(format: "%.1f", s.totalMs / 1000)) seconds")
     }
 
+    private struct ShowInHistory: ViewModifier {
+        let record: HistoryRequest.Record
+        let state: AppState
+        let open: () -> Void
+
+        func body(content: Content) -> some View {
+            let available = record.resolve(in: state.tasks) != nil
+            return Button {
+                guard record.resolve(in: state.tasks) != nil else { return }
+                state.historyRequest = .task(record)
+                open()
+            } label: {
+                HStack(spacing: 5) {
+                    content
+                    Image(systemName: "chevron.right").font(T.caption).foregroundStyle(P.ink3).accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!available)
+            .help(available ? "Show this task in History" : "This task no longer has a unique entry in History.")
+            .accessibilityHint(available ? "Shows this task in History without running it again." : "No unique History entry.")
+        }
+    }
+
     var recent: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionHeader(text: "Recent", trailing: AnyView(Button("See all", action: openHistory).buttonStyle(LinkButton())))
+            SectionHeader(text: "Recent", trailing: AnyView(Button("See all") {
+                state.historyRequest = .all
+                openHistory()
+            }.buttonStyle(LinkButton()).accessibilityHint("Opens History and clears its search.")))
             if state.recent.isEmpty {
                 Text("Nothing yet. Ask for something above.").font(T.callout).foregroundStyle(P.ink2).frame(height: 26)
             }
@@ -367,6 +395,7 @@ struct PopoverView: View {
                     Text(ago(t.started)).font(T.caption).foregroundStyle(P.ink3).frame(width: 34, alignment: .trailing)
                 }
                 .frame(height: 26)
+                .modifier(ShowInHistory(record: .init(t), state: state, open: openHistory))
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(t.historyStatus.label)
             }

@@ -7,6 +7,7 @@ struct HistoryView: View {
     @ObservedObject var state: AppState
     @ViewState var selection: String?
     @ViewState var query = ""
+    @ViewState var requestedTask: HistoryRequest.Record?
 
     var filtered: [TaskRecord] {
         Self.filter(state.tasks, matching: query)
@@ -35,9 +36,40 @@ struct HistoryView: View {
         return visible.first { $0.id == selection } ?? visible.first { $0.state != "active" } ?? visible.first
     }
 
+    private var selectedTask: TaskRecord? {
+        if let requestedTask { return requestedTask.resolve(in: state.tasks) }
+        return Self.detailTask(from: state.tasks, matching: query, selection: selection)
+    }
+
+    /// Keep a missing target unselected even if another run reuses its ID.
+    /// A deliberate sidebar selection returns control to the user.
+    private var sidebarSelection: Binding<String?> {
+        Binding(get: {
+            if let requestedTask { return requestedTask.resolve(in: state.tasks)?.id }
+            return selection
+        }, set: { id in
+            if let id, let target = requestedTask, id != target.resolve(in: state.tasks)?.id { requestedTask = nil }
+            selection = id
+        })
+    }
+
+    private func reveal(_ request: HistoryRequest) {
+        state.historyRequest = nil
+        switch request {
+        case .all:
+            query = ""
+            requestedTask = nil
+            selection = Self.detailTask(from: state.tasks, matching: "", selection: selection)?.id
+        case .task(let record):
+            requestedTask = record
+            if !filtered.contains(where: { $0.id == record.id }) { query = "" }
+            selection = record.resolve(in: state.tasks)?.id
+        }
+    }
+
     var body: some View {
         NavigationSplitView {
-            List(selection: $selection) {
+            List(selection: sidebarSelection) {
                 ForEach(groups, id: \.0) { g in
                     Section(g.0) {
                         ForEach(g.1) { t in row(t).tag(t.id) }
@@ -47,8 +79,10 @@ struct HistoryView: View {
             .searchable(text: $query, placement: .sidebar, prompt: "Search tasks")
             .navigationSplitViewColumnWidth(230)
         } detail: {
-            if let t = Self.detailTask(from: state.tasks, matching: query, selection: selection) {
+            if let t = selectedTask {
                 detail(t)
+            } else if requestedTask != nil {
+                Text("This task is no longer available. Choose another task in History.").font(T.body).foregroundStyle(P.ink2)
             } else {
                 Text(Self.searchTerm(query).isEmpty ? "No tasks yet" : "No tasks match your search").font(T.body).foregroundStyle(P.ink2)
             }
@@ -57,6 +91,12 @@ struct HistoryView: View {
         .frame(width: 780, height: 520)
         .onAppear {
             if selection == nil { selection = Self.detailTask(from: state.tasks, matching: query, selection: nil)?.id }
+        }
+        .onChange(of: state.historyRequest, initial: true) { _, request in
+            if let request { reveal(request) }
+        }
+        .onChange(of: query) { _, text in
+            if !text.isEmpty { requestedTask = nil }
         }
     }
 

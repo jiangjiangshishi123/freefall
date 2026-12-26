@@ -48,6 +48,31 @@ struct TaskRecord: Identifiable, Codable, Equatable {
     }
 }
 
+enum HistoryRequest: Equatable {
+    case all
+    case task(Record)
+
+    /// Older records have short IDs. Verify the same run is still there,
+    /// even if its title changed or the row moved while the window opened.
+    struct Record: Equatable {
+        let id: String
+        let run: String?
+        let started: Date
+
+        init(_ task: TaskRecord) {
+            id = task.id
+            run = task.run
+            started = task.started
+        }
+
+        func resolve(in tasks: [TaskRecord]) -> TaskRecord? {
+            let matches = tasks.filter { $0.id == id }
+            guard !id.isEmpty, matches.count == 1, let task = matches.first, Record(task) == self else { return nil }
+            return task
+        }
+    }
+}
+
 /// A request waiting for the brain. A string literal is a typed request.
 struct PendingText: Equatable, ExpressibleByStringLiteral {
     var text: String
@@ -375,6 +400,8 @@ final class AppState: ObservableObject {
     @Published var status: ConnectionStatus = .off
     @Published var label: BuddyState = .idle
     @Published var tasks: [TaskRecord] = []
+    /// Consumed by History whether its window is new or already open.
+    @Published var historyRequest: HistoryRequest?
     @Published var draft = ""
     @Published var listening = false
     @Published var live = false
