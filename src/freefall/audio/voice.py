@@ -2,9 +2,9 @@
 `addressed_to_agent` decision -> utterance callbacks.
 
 Acting before the utterance ends: while speech is ongoing we transcribe the
-audio so far every `partial_every_s`. As soon as a partial is judged
-addressed to the agent with p >= `act_threshold`, `on_intent(partial)` fires
-and the brain can start. The final transcript is delivered later through
+audio so far every `partial_every_s`. When a partial is judged both complete
+and addressed to the agent with each probability >= `act_threshold`,
+`on_intent(partial)` fires. The final transcript is delivered later through
 `on_final` so the brain can correct course.
 """
 
@@ -19,6 +19,7 @@ from typing import AsyncGenerator, AsyncIterator, Awaitable, Callable
 
 from ..decide import base as dq
 from ..decide.base import Decider
+from ..decide.structured import number as decision_number
 from .early import EarlyTranscriber
 from .stt import STT
 from .utterance import clean_transcript
@@ -73,36 +74,6 @@ def stt_failure_reason(exc: BaseException) -> str:
     return type(exc).__name__
 
 
-async def _first_utterance(
-    chunks: AsyncIterator[tuple[bytes, int]], stopped: Callable[[], bool]
-) -> tuple[bytes, int] | None:
-    """Keep the VAD's normal onset, pre-roll and pause. A cancelled source never flushes."""
-    vad = None
-    utterance = None
-    async for pcm, rate in chunks:
-        if stopped():
-            return None  # a stop is never the end of a spoken command
-        if vad is None:
-            vad = EnergyVAD(rate=rate)
-        for event in vad.feed(pcm, emit_speech=False):
-            if event.kind == "end":
-                utterance = event
-                break
-        if utterance is not None:
-            break
-    if vad is None:
-        return None
-    if utterance is None:
-        utterance = next(iter(vad.flush()), None)
-    if utterance is None:
-        return None
-    # Continuous listening can carry on after a forced split. In single-request
-    # mode the missing tail could change the request.
-    if len(utterance.pcm) >= 2 * vad.rate * vad.max_utterance_s:
-        raise ValueError("voice request reached the recording limit. Try a shorter request")
-    return utterance.pcm, vad.rate
-
-
 @dataclass
 class VoicePipeline:
     stt: STT
@@ -128,14 +99,19 @@ class VoicePipeline:
         questions = [dq.addressed_to_agent()]
         if partial:
             questions.append(INTENT_COMPLETE)
+        expected = {(q.name, q.kind) for q in questions}
         t0 = time.perf_counter()
         try:
             async with asyncio.timeout(5.0):
                 answers = await self.decider.decide(questions, text=text)
-            probs = [a.probability for a in answers if a.probability is not None]
-            return (min(probs) if probs else None), (time.perf_counter() - t0) * 1000
+            # An early intent skips the final address check. Require every judgment exactly once.
+            received = {(a.name, a.kind) for a in answers}
+            probability = None
+            if len(answers) == len(expected) and received == expected:
+                probability = min(decision_number(a.probability) for a in answers)
         except Exception:
-            return None, (time.perf_counter() - t0) * 1000
+            probability = None
+        return probability, (time.perf_counter() - t0) * 1000
 
     async def _emit(self, cb, text: str) -> None:
         if cb is None:
@@ -149,17 +125,30 @@ class VoicePipeline:
     ) -> list[VoiceEvent]:
         """Close the source before sharing one utterance, even if the decision fails."""
         start = time.monotonic()
-        self.had_final_decision_failure = False
-        self._fired = False
         async with aclosing(chunks):
-            first = await _first_utterance(chunks, stopped)
+            first = await self._consume(chunks, start, once=True, stopped=stopped)
         if first is not None and not stopped():
-            pcm, rate = first
-            await self._final(pcm, rate, start, stopped=stopped)
+            pcm, vad = first
+            # A forced split can leave the last words outside this request.
+            if len(pcm) >= 2 * vad.rate * vad.max_utterance_s:
+                raise ValueError("voice request reached the recording limit. Try a shorter request")
+            await self._final(pcm, vad.rate, start, stopped=stopped)
         return self.events
 
     async def run(self, chunks: AsyncIterator[tuple[bytes, int]]) -> list[VoiceEvent]:
-        start = time.monotonic()
+        await self._consume(chunks, time.monotonic())
+        return self.events
+
+    async def _consume(
+        self,
+        chunks: AsyncIterator[tuple[bytes, int]],
+        start: float,
+        *,
+        once: bool = False,
+        stopped: Callable[[], bool] | None = None,
+    ) -> tuple[bytes, EnergyVAD] | None:
+        """Both modes use the same speech boundaries. In single mode return
+        the first recording without sharing it until the caller closes the source."""
         vad: EnergyVAD | None = None
         last_partial = 0.0
         self.had_final_decision_failure = False
@@ -209,18 +198,21 @@ class VoicePipeline:
 
         try:
             async for pcm, rate in chunks:
+                if stopped is not None and stopped():
+                    return None
                 if vad is None:
                     vad = EnergyVAD(rate=rate)
                 # Copy the utterance so far only when we can submit it.
                 partial_due = (
                     accept_partials
+                    and not once
                     and (pending is None or pending.done())
                     and time.monotonic() - last_partial >= self.partial_every_s
                 )
                 fed = False
                 for ev in vad.feed(pcm, emit_speech=partial_due):
                     if ev.kind == "start":
-                        if self.early:
+                        if self.early and not once:
                             # Starts from the floor the VAD has learned, so a
                             # fan heard before the request is not taken for voice.
                             early = EarlyTranscriber(self.stt, rate, noise_db=vad.noise_db)
@@ -236,6 +228,8 @@ class VoicePipeline:
                         pending_fired = False
                         pending = asyncio.create_task(partial(ev.pcm, rate))
                     elif ev.kind == "end":
+                        if once:
+                            return ev.pcm, vad
                         if early is not None and not fed:
                             early.feed(pcm, ev.pcm)
                             fed = True
@@ -247,10 +241,12 @@ class VoicePipeline:
                     early.feed(pcm, vad.utterance)
             if vad is not None:
                 for ev in vad.flush():
+                    if once:
+                        return ev.pcm, vad
                     await finish_utterance(ev.pcm, rate)
             if pending is not None:
                 await pending
-            return self.events
+            return None
         finally:
             accept_partials = False
             if pending is not None:
