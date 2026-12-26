@@ -42,7 +42,15 @@ import Testing
     second.events.connected(SessionCreated(session: "b", provider: "ollama:\(hidden)\nmore", stt: "off"))
     #expect(state.sessionPlannerMatch == .differs)
     #expect(state.sessionPlannerDefault == nil)
-    #expect(!DiagnosticReport.text(state.reportFacts(), logs: [], secrets: []).contains(hidden))
+    // The same report can contain both a mismatched planner and a remote
+    // brain address. Its address keeps the upstream URL filtering.
+    var facts = state.reportFacts()
+    facts.brain = "connected at wss://fixture-user:fixture-pass" + "@"
+        + "brain.example.invalid:9443/v1/session?q=fixture-query#fixture-fragment"
+    let report = DiagnosticReport.text(facts, logs: [], secrets: [])
+    #expect(report.contains("Session planner ID: Differs from Settings"))
+    #expect(report.contains("Brain: connected at wss://brain.example.invalid:9443/v1/session"))
+    #expect(!report.contains(hidden) && !report.contains("fixture-"))
     first.events.connected(known)
     #expect(state.sessionPlannerMatch == .differs)
     second.events.connected(SessionCreated(session: "c", provider: " ", decider: "local", stt: "off"))
