@@ -1,0 +1,27 @@
+Before | PR 862 at dc829028 on main a85dec96
+The same final user caption reaches the client on both runtimes.
+Original runtime   User final delivered [('user', 'Stop')] cached user_text 'Stop'
+Current runtime    User final delivered [('user', 'Stop')] cached user_text ''
+
+Original tests (unchanged blob e9f61d07) on the current runtime
+E   json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+7 failed, 41 passed in 1.74s
+
+Strict JSON parse of each complete stdout stream
+combined       interrupt   exit 1  0/4 passed    tool lines stdout/stderr 0/0
+combined       redelivery  exit 0  invalid JSON  tool lines stdout/stderr 4/0
+combined       default     exit 1  invalid JSON  tool lines stdout/stderr 39/0
+
+PR ac60b344 on the same main | Check final captions in delivery order
+Original 48 tests on the current runtime
+48 passed in 2.28s
+
+Tool diagnostics are kept on stderr. No lines are stripped before parsing.
+fixed-combined interrupt   exit 0  4/4 passed    tool lines stdout/stderr 0/0
+fixed-combined redelivery  exit 0  4/4 passed    tool lines stdout/stderr 0/4
+fixed-combined default     exit 0  60/60 passed  tool lines stdout/stderr 0/39
+
+Expanded suite includes missing, wrong, late and duplicate caption controls
+$ pytest -q tests/test_bench_live_events.py
+..........................................................                                      [100%]
+58 passed in 1.42s

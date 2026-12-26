@@ -1,0 +1,32 @@
+verified benchmark archives, pages, producers, checkers and tests against Git
+BASE a85dec96 + prior PR e453290a    |    Offline archive check
+$ python scripts/bench_regressions.py
+Checks 14/16
+FAILED launch-baseline 'ok'
+FAILED speed-loop-baseline scenario mismatch: answer, click, find, loop-menu, loop-open, loop-search, scroll, search
+$ pytest tests/test_bench_regressions.py    (original file)
+6 failed, 28 passed, 1 skipped in 3.86s
+
+HEAD b4678246 + same base   |   Original tests copied byte for byte
+34 passed, 1 skipped in 4.10s
+$ python scripts/bench_regressions.py
+Checks 17/17
+observations=2200  recorded_failures=210
+$ pytest tests/test_bench_regressions.py tests/test_bench_report.py
+86 passed, 1 skipped in 7.07s
+The existing skip is the optional speech producer.
+
+$ python check-shapes.py    (disposable copies, page re-rendered each time)
+missing launch    rejected   launch: planned count mismatch
+duplicate ID      rejected   launch trial 2: duplicate or invalid run
+missing clock     rejected   launch trial 1: invalid ready_ms
+clock order       rejected   launch trial 1: invalid ready_ms
+lost loop task    rejected   scenario mismatch: loop-menu
+lost loop step    rejected   loop-open trial 1: planner step count
+timeout           counted    samples=20 recorded_failures=1
+failed loop       counted    samples=60 recorded_failures=1
+
+BRANCH b4678246    |    Original archive format
+Checks 15/15
+observations=2120  recorded_failures=210
+73 passed, 1 skipped in 5.92s

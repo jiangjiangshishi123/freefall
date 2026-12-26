@@ -1,0 +1,26 @@
+Before | A truncated retry must not earn a first click
+Main a85dec96 does not contain this tool. The red test uses its earlier revision.
+Earlier revision 6179b15c | Same test file as the current PR
+Restart cut off at 'click '   |   trial status passed   |   counted actions 1
+
+$ pytest -q -k test_truncated_restart_cannot_complete_a_click_or_unlock_latency
+E   AssertionError: assert 'passed' == 'incomplete'
+E   AssertionError: assert 'passed' == 'incomplete'
+2 failed in 0.56s
+
+PR 8771d7a5   |   Same synthetic inputs and regression test
+Restart cut off at 'click '   |   trial status incomplete   |   counted actions 0
+fake:scripted | trials passed 24 / 24 | positive first hits 16 / 16
+   position checks 2 / 2 | latency observed
+fake:fixed | trials passed 2 / 24 | positive first hits 2 / 16
+   position checks 0 / 2 | latency no_passed_position_check
+..                                                                                              [100%]
+2 passed in 0.74s
+
+$ pytest -q tests/test_bench_click.py
+PR alone
+.................................................................                               [100%]
+65 passed in 2.91s
+Local combination with a85dec96   |   tree 98a468c6
+.................................................................                               [100%]
+65 passed in 4.32s

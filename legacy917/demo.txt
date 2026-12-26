@@ -1,0 +1,23 @@
+Before | The arithmetic mean of two finite times must stay finite
+Main a85dec96 does not contain this tool. The red test uses its earlier revision.
+Earlier revision 97dd92ae | Same test file as the current PR
+Two finite timing observations | calculated median inf
+Strict JSON encoding failed
+
+$ pytest -q -k test_large_finite_click_times_still_produce_json
+E   assert inf == 1e+308
+1 failed in 0.25s
+
+PR 0258b2af   |   Same synthetic inputs and regression test
+Two finite timing observations | calculated median 1e+308
+Strict JSON encoding passed
+.                                                                                               [100%]
+1 passed in 0.23s
+
+$ pytest -q tests/test_bench_model_card.py
+PR alone
+..............................................                                                  [100%]
+46 passed in 0.33s
+Local combination with a85dec96   |   tree 63cda96e
+..............................................                                                  [100%]
+46 passed in 0.65s

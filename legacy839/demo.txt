@@ -1,0 +1,25 @@
+Before | Validate imported cases before generating variants
+Main a85dec96 does not contain this tool. The red test uses its earlier revision.
+Earlier revision 7fa666d4 | Same test file as the current PR
+Invalid identifier with a space   |   accepted
+
+$ pytest -q -k test_validate_handwritten_list_and_cropped_geometry
+E   Failed: DID NOT RAISE ValueError
+1 failed in 0.65s
+
+PR d55e01ba   |   Same synthetic inputs and regression test
+Invalid identifier with a space   |   rejected
+Generated 240 cases | 120 frames | seed 11
+Regression split 48 cases
+Crop and rescale | visible ['Close', 'Edit'] | target 1
+Cover one pixel of Edit | visible ['Close'] | target TARGET_ABSENT
+.                                                                                               [100%]
+1 passed in 0.32s
+
+$ pytest -q tests/test_bench_cases.py
+PR alone
+...................................                                                             [100%]
+35 passed in 13.90s
+Local combination with a85dec96   |   tree 75e0920b
+...................................                                                             [100%]
+35 passed in 10.11s

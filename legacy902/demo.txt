@@ -1,0 +1,26 @@
+Main a85dec96 + old PR a6f921e | Export current simulator reports
+The same 16 committed benchmark reports on both sides. No provider or input.
+
+$ python compare.py
+Exports 0  |  Rejected 16
+
+$ pytest -q tests/test_bench_export*.py    (excerpt)
+FAILED tests/test_bench_export.py::test_all_committed_suites_and_optional_synthetic_reproduction - V...
+FAILED tests/test_bench_export_simulator.py::test_launch_reports_the_time_to_the_first_frame_without_faking_an_action
+FAILED tests/test_bench_export_simulator.py::test_launch_timeout_counts_as_failure_without_inventing_a_clock
+FAILED tests/test_bench_export_simulator.py::test_loop_uses_first_action_and_never_exports_traces_or_notes
+FAILED tests/test_bench_export_simulator.py::test_recognize_labelled_endpoint_and_new_answer_fields
+FAILED tests/test_bench_export_simulator.py::test_old_reports_keep_their_summary_and_new_labels_prevent_a_digest_match
+6 failed, 123 passed in 3.81s
+
+PR a80a0cb + main a85dec96 | Same reports and tests
+$ python compare.py
+launch-baseline.json | ready_ms | 20 samples | median 158.5
+speed-loop-baseline.json | action_ms | 60 samples | median 1213.0
+Exports 16  |  Rejected 0
+Recorded trials 2200  |  Passed 1990  |  Failed 210
+
+$ pytest -q tests/test_bench_export*.py
+............................................................................................... [ 73%]
+..................................                                                              [100%]
+129 passed in 2.53s
