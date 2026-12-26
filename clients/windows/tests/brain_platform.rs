@@ -5,7 +5,7 @@
 //! Runs when FREEFALL_PYTHON points at a Python with the brain installed
 //! (`make test-clients` sets it); skipped otherwise.
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -85,6 +85,29 @@ fn the_brain_plans_ctrl_for_the_windows_client() {
     assert!(planned.contains("key_down control"), "{planned}");
     assert!(!planned.contains("cmd"), "{planned}");
     assert!(h.posted.borrow().is_empty(), "dry-run posts nothing");
+}
+
+#[test]
+fn a_piped_request_runs_the_demo_without_putting_the_text_in_argv() {
+    let Some((_b, url)) = brain("fake:demo") else { return };
+    let mut child = Command::new(env!("CARGO_BIN_EXE_freefall-windows"))
+        .args(["--fake", "--brain", &url, "--text-stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let written = child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all("Show a demo for 花园\r\n".as_bytes());
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    written.unwrap();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(stdout.lines().filter(|line| line.starts_with("say: ")).count(), 1);
+    assert!(!stdout.contains("花园"));
 }
 
 #[test]

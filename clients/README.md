@@ -36,10 +36,37 @@ the bound app), guide (explain, point and draw; the client refuses every
 acting command itself) and drive (needs the app's consent flow, so the
 headless binaries refuse it).
 
+## Read one request from a pipe or file
+
+Use `--text-stdin` to keep a request out of the client's command line and
+preserve quotes, spaces and backslashes. These examples use a local
+`fake:demo` brain and a UTF-8 file named `request.txt`.
+
+```sh
+freefall-linux --fake --text-stdin < request.txt
+```
+
+In Windows Command Prompt, run the client executable directly.
+
+```bat
+freefall-windows.exe --fake --text-stdin < request.txt
+```
+
+The client reads until EOF before connecting. It sends one request,
+including line breaks, with an optional UTF-8 byte order mark and one
+final LF or CRLF removed. It rejects blank input, NUL bytes, invalid UTF-8,
+input over 1 MiB and mixing `--text-stdin` with `--text`. The flag requires
+a pipe or file. Without either flag, the client only checks the connection.
+
+The request can still go to the configured model and appear in task
+history, even when the desktop is simulated. Keep secrets out of it. A
+pipe cannot answer a consent prompt. For a real run that needs consent,
+review the recipients in an interactive run first.
+
 ## Linux client
 
 ```
-freefall-linux [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME|pid:N]
+freefall-linux [--brain URL] [--text TEXT | --text-stdin] [--mode dry-run|background|guide] [--private NAME|pid:N]
                [--max-width N]
 freefall-linux stop     stop the running client (see "Stop on any desktop")
 ```
@@ -189,10 +216,10 @@ On Linux, if `--brain URL` selects an endpoint other than the default
 Start the brain at that endpoint separately. The client says that brain is
 not verified, as for any brain this launch did not start.
 
-Consent before the first frame: a run without `--text` connects, prints
+Consent before the first frame: a run without a request connects, prints
 "connected, no screen sent" and exits. It sends no frame, and the client
 builds no screen or input backend for it (on Wayland no screen-share dialog).
-A real run with `--text` names those hosted services, and the brain itself
+A real run with a request names those hosted services, and the brain itself
 when `--brain` is on another machine, then waits for Enter before its first
 frame (`--yes` accepts without asking; no terminal and no `--yes` sends no
 frame). What is shared and how to stop is printed after the yes. The yes is

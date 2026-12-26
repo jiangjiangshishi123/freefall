@@ -5,7 +5,7 @@ backends. One binary, `freefall-windows`, talks to the brain over the loopback
 WebSocket like the macOS app does.
 
 ```
-freefall-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
+freefall-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..." | --text-stdin]
                  [--mode dry-run|background|guide] [--private APP] [--seconds N]
 freefall-windows --fake ...      # fake backends, any OS: nothing captured or touched
 ```
@@ -27,11 +27,17 @@ file name, and why each did not count); titles can name your files, so edit
 them before sharing that list.
 Esc twice stops everything.
 
-Command results and replies go to stdout. The exit status is 0 when the task
-is done, when you stopped it with Esc twice, or when there was no `--text`
-(a connection check); 1 when the brain stopped the task, `--seconds` ran out
-first or the run failed (no brain, for one), with the reason on stderr; 2 for bad arguments, including a blank
-`--text`. The Linux client (`freefall-linux`) shares this runner.
+For a request with quotes or a trailing backslash, [read it from a UTF-8
+file or pipe](../README.md#read-one-request-from-a-pipe-or-file) with
+`--text-stdin`. This flag is for the executable above. The Start menu
+prompt is unchanged.
+
+Command results and replies go to stdout. Exit status 0 means the task
+finished, you stopped it with Esc twice, or you ran a connection check
+without a request. Status 1 means the brain stopped the task, `--seconds`
+ran out first or the run failed, with the reason on stderr. Status 2 means
+bad arguments, including a blank request. The Linux client
+(`freefall-linux`) shares this runner.
 
 If every build script fails on Windows with `LNK1104: cannot open file
 ...build_script_build-*.exe`, the checkout path is too long: files under

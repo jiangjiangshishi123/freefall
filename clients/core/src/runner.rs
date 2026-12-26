@@ -1,7 +1,7 @@
 //! The command line both client binaries share.
 //!
 //! ```text
-//! freefall-windows [--fake] [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
+//! freefall-windows [--fake] [--brain ws://127.0.0.1:8765/v1/session] [--text "..." | --text-stdin]
 //!                  [--mode dry-run|background|guide] [--private NAME] [--seconds N]
 //!                  [--yes] [--show-password-managers]
 //! ```
@@ -43,6 +43,45 @@ pub struct Args {
 }
 
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
+    use std::io::IsTerminal;
+
+    parse_with_input(args, || {
+        let stdin = std::io::stdin();
+        if stdin.is_terminal() {
+            return Err("--text-stdin needs a pipe or a redirected file".into());
+        }
+        read_request(stdin.lock())
+    })
+}
+
+// One request including any internal line breaks. Even the worst JSON
+// escaping (six bytes per input byte) fits the brain's 8 MiB message limit.
+const MAX_STDIN_BYTES: usize = 1 << 20;
+
+fn read_request(input: impl std::io::Read) -> Result<String, String> {
+    use std::io::Read;
+
+    let mut bytes = Vec::new();
+    input
+        .take((MAX_STDIN_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "could not read --text-stdin")?;
+    if bytes.len() > MAX_STDIN_BYTES {
+        return Err("--text-stdin accepts up to 1 MiB".into());
+    }
+    let text = std::str::from_utf8(&bytes).map_err(|_| "--text-stdin needs UTF-8 text")?;
+    if text.contains('\0') {
+        return Err("--text-stdin cannot contain a NUL byte".into());
+    }
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    Ok(text
+        .strip_suffix("\r\n")
+        .or_else(|| text.strip_suffix('\n'))
+        .unwrap_or(text)
+        .to_owned())
+}
+
+fn parse_with_input(args: &[String], read: impl FnOnce() -> Result<String, String>) -> Result<Args, String> {
     let mut a = Args {
         brain: DEFAULT_BRAIN_URL.into(),
         text: None,
@@ -53,12 +92,15 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         yes: false,
         show_password_managers: false,
     };
+    let mut from_stdin = false;
     let mut it = args.iter();
     while let Some(flag) = it.next() {
         let mut value = || it.next().cloned().ok_or(format!("{flag} needs a value"));
         match flag.as_str() {
             "--brain" => a.brain = value()?,
             "--text" => a.text = Some(value()?),
+            "--text-stdin" if from_stdin => return Err("use --text-stdin only once".into()),
+            "--text-stdin" => from_stdin = true,
             "--mode" => a.mode = Mode::parse(&value()?).ok_or("mode is dry-run, background, guide or drive")?,
             "--private" => a.private = Some(value()?),
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
@@ -85,8 +127,17 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     if a.mode == Mode::Background && a.private.is_none() {
         return Err("background mode acts on one app: add --private APP, for example --private notepad".into());
     }
+    // Validate the flags first. Help, a rejected mode or a conflicting
+    // --text must never wait for or consume the pipe.
+    if from_stdin {
+        if a.text.is_some() {
+            return Err("choose either --text or --text-stdin".into());
+        }
+        a.text = Some(read()?);
+    }
     if a.text.as_ref().is_some_and(|text| text.trim().is_empty()) {
-        return Err("--text needs a non-empty request".into());
+        let flag = if from_stdin { "--text-stdin" } else { "--text" };
+        return Err(format!("{flag} needs a non-empty request"));
     }
     Ok(a)
 }
@@ -114,8 +165,10 @@ fn startup_private_display(
     private_display(binding, displays, windows).or_else(|| (platform == Some("linux")).then_some(1))
 }
 
-pub const USAGE: &str = "usage: [--fake] [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--yes] [--show-password-managers]
-Without --text, check the brain connection and exit. The default mode is dry-run.
+pub const USAGE: &str = "usage: [--fake] [--brain URL] [--text TEXT | --text-stdin] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--yes] [--show-password-managers]
+Without a request, check the brain connection and exit. The default mode is dry-run.
+--text-stdin reads one UTF-8 request from a pipe or redirected file until EOF (up to 1 MiB).
+Piped text never answers a consent prompt.
 --fake uses a simulated desktop. It does not select an offline model.";
 
 /// Handle help and argument errors before opening any desktop backend.
@@ -599,10 +652,11 @@ mod tests {
         v.iter().map(|x| x.to_string()).collect()
     }
 
-    /// What a stub brain received: frames, and the kinds of text messages.
+    /// What a stub brain received.
     struct Received {
         frames: usize,
         kinds: Vec<String>,
+        requests: Vec<String>,
     }
 
     /// A WebSocket brain on a free loopback port that answers
@@ -620,6 +674,7 @@ mod tests {
             let mut got = Received {
                 frames: 0,
                 kinds: Vec::new(),
+                requests: Vec::new(),
             };
             while let Ok(msg) = ws.read() {
                 match msg {
@@ -630,6 +685,7 @@ mod tests {
                         let reply = match kind.as_str() {
                             ev::SESSION_CREATE => Some(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created)),
                             ev::INPUT_TEXT_APPEND => {
+                                got.requests.push(v["data"]["text"].as_str().unwrap().to_owned());
                                 let task = serde_json::json!({"task_id": 1, "state": "done", "title": "t"});
                                 Some(encode(ev::TASK_UPDATED, Some("s_1"), 1.0, 2, &task))
                             }
@@ -704,6 +760,67 @@ mod tests {
             "{out:?}"
         );
         assert!(asked.borrow().is_empty(), "nothing to consent to");
+    }
+
+    #[test]
+    fn only_an_explicit_valid_stdin_request_reads_the_pipe() {
+        let refuse = || panic!("must not read stdin");
+        assert_eq!(parse_with_input(&[], refuse).unwrap().text, None);
+        let literal = parse_with_input(&s(&["--text", "--text-stdin"]), refuse).unwrap();
+        assert_eq!(literal.text.as_deref(), Some("--text-stdin"));
+        for args in [
+            s(&["--text-stdin", "--text-stdin"]),
+            s(&["--text", "a", "--text-stdin"]),
+            s(&["--text-stdin", "--text", "b"]),
+            s(&["--text-stdin", "--help"]),
+            s(&["--text-stdin", "--mode", "drive"]),
+            s(&["--text-stdin", "--unknown"]),
+        ] {
+            assert!(parse_with_input(&args, refuse).is_err());
+        }
+    }
+
+    #[test]
+    fn stdin_rejects_empty_binary_and_oversized_requests_without_echoing_them() {
+        let args = s(&["--text-stdin"]);
+        for input in [
+            b"".as_slice(),
+            b" \r\n",
+            b"\xef\xbb\xbf\n",
+            b"private\xff",
+            b"private\0",
+        ] {
+            let err = parse_with_input(&args, || read_request(input)).unwrap_err();
+            assert!(!err.contains("private"));
+        }
+        let data = vec![b'x'; MAX_STDIN_BYTES + 1];
+        assert!(read_request(&data[..]).is_err());
+        assert_eq!(read_request(&data[..MAX_STDIN_BYTES]).unwrap().len(), MAX_STDIN_BYTES);
+    }
+
+    #[test]
+    fn stdin_preserves_one_complete_request_and_never_grants_consent() {
+        let request = format!("--yes\r\n\"花园\" {}\nC:\\Reports\\", "a".repeat(1120));
+        let file = format!("\u{feff}{request}\r\n");
+        let args = |url: &str| {
+            parse_with_input(&s(&["--brain", url, "--text-stdin"]), || read_request(file.as_bytes())).unwrap()
+        };
+        let (url, brain) = stub_brain(anthropic_brain());
+        let path = consent_file("stdin");
+        let (hooks, asked) = real_hooks(&path, &[None]);
+        let a = args(&url);
+        assert!(!a.yes);
+        let err = run_with_output("test", &a, fakes::backends(None).0, hooks, |_| {}).unwrap_err();
+        assert!(err.starts_with("no screen sent"), "{err}");
+        assert_eq!(asked.borrow().len(), 1);
+        let got = brain.join().unwrap();
+        assert_eq!(got.frames, 0);
+        assert!(got.requests.is_empty());
+
+        let (url, brain) = stub_brain(anthropic_brain());
+        let out = run("test", &args(&url), fakes::backends(None).0).unwrap();
+        assert_eq!(brain.join().unwrap().requests, [request]);
+        assert!(!out.iter().any(|line| line.contains("花园")));
     }
 
     #[test]
