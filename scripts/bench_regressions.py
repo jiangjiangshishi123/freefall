@@ -17,11 +17,12 @@ else:
     import bench_report
 
 ROOT = Path(__file__).resolve().parents[1]
-CLOCKS = ("endpoint_ms", "feedback_ms", "pointer_ms", "action_ms", "answer_ms", "done_ms")
+CLOCKS = ("endpoint_ms", "feedback_ms", "pointer_ms", "action_ms", "answer_ms", "answer_full_ms", "done_ms")
 
 # Keep the published workload independent of later additions to bench_speed.
 SPEED_CASES = {"search", "answer", "scroll", "find", "click"}
 REPLAY_CASES = SPEED_CASES | {"pause", "trailing", "scroll+fan", "scroll+cough"}
+LOOP_CASES = {"loop-search", "loop-open", "loop-menu"}
 
 # Language and expected requests in the generated controls. Each tuple
 # bounds the audible start and end, not the detector's measured latency.
@@ -61,39 +62,126 @@ def require(condition, why):
         raise ValueError(why)
 
 
-def raw(data):
+def planned_groups(args, archived):
+    """A re-rendered page can agree with a report that lost a whole group."""
+    modes = ("launch", "loop", "replay")
+    for mode in modes:
+        require(type(args.get(mode, False)) is bool, f"invalid {mode} flag")
+    require(sum(args.get(mode, False) for mode in modes) <= 1, "conflicting benchmark modes")
+    if args.get("launch"):
+        return {"launch"}
+    if args.get("replay"):
+        return REPLAY_CASES if archived else None
+    scenario = args.get("scenario", "all")
+    if scenario != "all":
+        require(isinstance(scenario, str) and scenario, "invalid scenario")
+        require(not args.get("loop") or scenario.startswith("loop-"), "unexpected loop scenario")
+        return {scenario}
+    if args.get("loop"):
+        return LOOP_CASES
+    return SPEED_CASES if archived else None
+
+
+def measured(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def launch_failed(row, where):
+    # bench_speed._launch_runs writes only the run number when the brain
+    # never listened. A completed launch has three cumulative clock marks.
+    if row.keys() == {"run"}:
+        return True
+    previous = 0
+    for clock in ("listening_ms", "session_ms", "ready_ms"):
+        value = row.get(clock)
+        require(measured(value) and previous <= value, f"{where}: invalid {clock}")
+        previous = value
+    return False
+
+
+def check_loop(row, where):
+    """Each completed planner turn contributes one step. Cancelled turns do not."""
+    loop = row.get("loop")
+    require(isinstance(loop, dict) and isinstance(loop.get("steps"), list), f"{where}: missing loop steps")
+    turns = row.get("planner_turns")
+    require(type(turns) is int and len(loop["steps"]) == turns, f"{where}: planner step count")
+
+    def count(data, key):
+        n = data.get(key)
+        require(type(n) is int and n >= 0, f"{where}: invalid {key}")
+        return n
+
+    def clocks(data, keys):
+        for key in keys:
+            require(key in data and (data[key] is None or measured(data[key])), f"{where}: invalid {key}")
+
+    def series(data, key, limit=None):
+        values = data.get(key)
+        require(isinstance(values, list) and all(map(measured, values)), f"{where}: invalid {key}")
+        # The producer omits unavailable timings from these arrays.
+        require(limit is None or len(values) <= limit, f"{where}: too many {key} samples")
+
+    count(row, "model_frames")
+    count(loop, "cancelled_turns")
+    clocks(loop, ("task_ms", "idle_ms"))
+    task, idle = loop["task_ms"], loop["idle_ms"]
+    require(
+        (task is None and idle is None) or (task is not None and idle is not None and 0 <= idle <= task),
+        f"{where}: inconsistent task and idle clocks",
+    )
+    series(loop, "decision_ms", count(loop, "decider_calls"))
+    if "capture_ms" in row or "encode_ms" in row:
+        series(row, "capture_ms")
+        series(row, "encode_ms")
+        require(len(row["capture_ms"]) == len(row["encode_ms"]), f"{where}: mismatched frame samples")
+    for step in loop["steps"]:
+        require(isinstance(step, dict), f"{where}: invalid loop step")
+        clocks(step, ("frame_age_ms", "model_ms", "verify_ms", "step_ms"))
+        commands = count(step, "commands")
+        for key in ("action_ms", "app_ms"):
+            series(step, key, commands)
+
+
+def raw(data, *, archived=False):
     """A recorded task failure is data. A dropped trial is a broken report."""
     args = data["args"]
     expected = args["runs"]
     require(type(expected) is int and expected > 0, "invalid run count")
     require(isinstance(data["results"], dict) and data["results"], "no scenarios")
-    endpoint = args.get("replay", False)
-    require(type(endpoint) is bool, "invalid replay flag")
-    if not endpoint and args.get("scenario", "all") != "all":
-        require(set(data["results"]) == {args["scenario"]}, "unexpected scenario")
+    plan = planned_groups(args, archived)
+    if plan is not None:
+        groups = set(data["results"])
+        require(groups == plan, f"scenario mismatch: {', '.join(sorted(plan ^ groups))}")
     observed = failed = 0
     for name, trials in data["results"].items():
         require(isinstance(trials, list) and len(trials) == expected, f"{name}: planned count mismatch")
         indices = set()
         for n, r in enumerate(trials, 1):
             where = f"{name} trial {n}"
+            require(isinstance(r, dict), f"{where}: invalid trial")
             for clock in CLOCKS:
                 v = r.get(clock)
-                require(v is None or (type(v) in (int, float) and math.isfinite(v)), f"{where}: invalid {clock}")
-            if endpoint:
+                require(v is None or measured(v), f"{where}: invalid {clock}")
+            if args.get("replay"):
                 require(type(r["cut_off"]) is bool and type(r["no_end"]) is bool, f"{where}: invalid outcome")
                 require((r["endpoint_ms"] is None) == r["no_end"], f"{where}: endpoint missingness")
                 require(not (r["cut_off"] and r["no_end"]), f"{where}: conflicting endpoint outcomes")
                 failed += r["cut_off"] or r["no_end"]
             else:
                 require(
-                    type(r["run"]) is int and 1 <= r["run"] <= expected and r["run"] not in indices,
+                    type(r.get("run")) is int and 1 <= r["run"] <= expected and r["run"] not in indices,
                     f"{where}: duplicate or invalid run",
                 )
                 indices.add(r["run"])
-                require(type(r["ok"]) is bool, f"{where}: missing task outcome")
-                require("action_ms" in r and "feedback_ms" in r, f"{where}: omitted clock")
-                failed += not r["ok"]
+                if args.get("launch"):
+                    failed += launch_failed(r, where)
+                else:
+                    require(type(r.get("ok")) is bool, f"{where}: missing task outcome")
+                    require("action_ms" in r and "feedback_ms" in r, f"{where}: omitted clock")
+                    # A named --scenario loop-... also records steps without --loop.
+                    if args.get("loop") or name.startswith("loop-"):
+                        check_loop(r, where)
+                    failed += not r["ok"]
             observed += 1
     return dict(samples=observed, recorded_failures=failed)
 
@@ -206,14 +294,7 @@ def published(root):
     for path in files:
         try:
             doc = read(path)
-            counts = raw(doc)
-            # A whole missing scenario has no rows for raw() to count. Even
-            # a freshly rendered page will agree with the shortened report.
-            args = doc["args"]
-            if args.get("replay") or args.get("scenario", "all") == "all":
-                plan = REPLAY_CASES if args.get("replay") else SPEED_CASES
-                groups = set(doc["results"])
-                require(groups == plan, f"scenario mismatch: {', '.join(sorted(plan ^ groups))}")
+            counts = raw(doc, archived=True)
             rows.append(dict(id=path.stem, passed=True, **counts))
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             rows.append(dict(id=path.stem, passed=False, reason=str(exc)))

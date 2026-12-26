@@ -214,3 +214,126 @@ def test_fixed_controls_must_match_the_test_plan(mutation):
         data["controls"] = False
     with pytest.raises(ValueError):
         bench.speech_checks(data)
+
+
+def launch_sample():
+    return dict(
+        args=dict(launch=True, runs=2, scenario="all"),
+        results={"launch": [dict(run=1, listening_ms=0, session_ms=2.5, ready_ms=3), dict(run=2)]},
+    )
+
+
+def test_a_launch_timeout_remains_counted_without_inventing_a_task_outcome():
+    data = launch_sample()
+    assert bench.raw(data) == dict(samples=2, recorded_failures=1)
+    data["results"]["launch"].pop()
+    with pytest.raises(ValueError, match="planned count"):
+        bench.raw(data)
+
+
+def test_launch_ids_are_unique_even_on_a_run_that_did_not_listen():
+    data = launch_sample()
+    data["results"]["launch"][1]["run"] = 1
+    with pytest.raises(ValueError, match="launch trial 2: duplicate or invalid run"):
+        bench.raw(data)
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        dict(run=0),
+        dict(run=True),
+        dict(listening_ms=-1),
+        dict(session_ms=True),
+        dict(session_ms=float("inf")),
+        dict(session_ms=None),
+        dict(ready_ms=1),
+    ],
+)
+def test_launch_milestones_are_finite_and_ordered(patch):
+    data = launch_sample()
+    data["results"]["launch"][0].update(patch)
+    with pytest.raises(ValueError, match="launch trial 1"):
+        bench.raw(data)
+
+
+def test_a_missing_launch_clock_is_not_a_timeout():
+    data = launch_sample()
+    del data["results"]["launch"][0]["ready_ms"]
+    with pytest.raises(ValueError, match="launch trial 1"):
+        bench.raw(data)
+
+
+def loop_sample():
+    def trial():
+        step = dict(commands=1, frame_age_ms=None, model_ms=20, action_ms=[5], app_ms=[], verify_ms=6, step_ms=31)
+        loop = dict(steps=[step], task_ms=35, idle_ms=4, cancelled_turns=0, decider_calls=1, decision_ms=[2])
+        return dict(run=1, ok=True, feedback_ms=-1, action_ms=9, planner_turns=1, model_frames=2, loop=loop)
+
+    groups = {name: [trial()] for name in ("loop-search", "loop-open", "loop-menu")}
+    return dict(args=dict(loop=True, runs=1, scenario="all"), results=groups)
+
+
+def test_the_default_loop_has_three_tasks_and_keeps_failures_and_named_runs():
+    data = loop_sample()
+    data["results"]["loop-open"][0]["ok"] = False
+    assert bench.raw(data) == dict(samples=3, recorded_failures=1)
+    del data["results"]["loop-menu"]
+    with pytest.raises(ValueError, match="loop-menu"):
+        bench.raw(data)
+    data["args"]["scenario"] = "loop-split"
+    data["results"] = {"loop-split": data["results"]["loop-open"]}
+    assert bench.raw(data) == dict(samples=1, recorded_failures=1)
+
+
+def test_a_failed_loop_can_have_no_completed_turns_or_task_clock():
+    data = loop_sample()
+    row = data["results"]["loop-menu"][0]
+    row.update(ok=False, planner_turns=0)
+    row["loop"].update(steps=[], task_ms=None, idle_ms=None)
+    assert bench.raw(data) == dict(samples=3, recorded_failures=1)
+
+
+def test_a_named_loop_still_checks_steps_without_the_loop_flag():
+    data = loop_sample()
+    data["args"].update(loop=False, scenario="loop-search")
+    data["results"] = {"loop-search": data["results"]["loop-search"]}
+    assert bench.raw(data) == dict(samples=1, recorded_failures=0)
+    del data["results"]["loop-search"][0]["loop"]
+    with pytest.raises(ValueError, match="missing loop steps"):
+        bench.raw(data)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda r: r.pop("loop"),
+        lambda r: r.update(ok=1),
+        lambda r: r.update(run=0),
+        lambda r: r.pop("feedback_ms"),
+        lambda r: r.update(answer_full_ms=True),
+        lambda r: r.update(planner_turns=2),
+        lambda r: r.update(capture_ms=[1, 2], encode_ms=[2]),
+        lambda r: r.update(capture_ms=[1], encode_ms=[False]),
+        lambda r: r["loop"].update(task_ms=True),
+        lambda r: r["loop"].update(idle_ms=36),
+        lambda r: r["loop"].update(idle_ms=None),
+        lambda r: r["loop"].update(decision_ms=[1, 2]),
+        lambda r: r["loop"]["steps"][0].update(model_ms=float("nan")),
+        lambda r: r["loop"]["steps"][0].update(app_ms=[False]),
+        lambda r: r["loop"]["steps"][0].update(action_ms=[2, 3]),
+    ],
+)
+def test_loop_measurements_identify_the_trial(change):
+    data = loop_sample()
+    change(data["results"]["loop-open"][0])
+    with pytest.raises(ValueError, match="loop-open trial 1"):
+        bench.raw(data)
+
+
+@pytest.mark.parametrize("flags", [dict(launch=1), dict(loop="yes"), dict(loop=True, launch=True), dict(replay=True)])
+def test_ambiguous_run_kinds_are_refused(flags):
+    data = launch_sample()
+    data["args"].update(flags)
+    with pytest.raises(ValueError):
+        bench.raw(data)

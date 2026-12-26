@@ -17,10 +17,23 @@ BENCHMARKS.md. It does not execute the printed reproduction commands.
 A failed task is useful data. It increments recorded_failures without
 failing the integrity check. Removing that row, duplicating a run, losing
 a required field or recording a non-finite time does fail the check.
-The checker also verifies the five scenarios in a published all-scenario
-run and the nine inputs in an endpoint replay. Dropping an entire group
-fails even after regenerating the page. Single-scenario files retain their
+The checker verifies five scenarios in a published speed run, nine inputs
+in an endpoint replay and three tasks in a default `--loop` run
+(`loop-search`, `loop-open`, `loop-menu`). Removing a whole group fails
+even after regenerating the page. Single-scenario files retain their
 declared scope. These checks assume the recorded plan itself is trustworthy.
+
+Loop trials retain the task checks. Each completed planner turn contributes
+one step. A cancelled turn contributes none. Dispatch, app-response and
+decision clocks may have fewer samples than commands or calls when a
+measurement was unavailable.
+
+A `--launch` run records three cumulative times in order, from listening
+to session creation to the first frame sent. There is no task success flag.
+If the brain never starts listening, the producer writes just the run
+number. The checker counts that trial as a recorded failure. A missing
+trial, a duplicate number or a partial set of milestones fails the check.
+
 A null clock and a zero observation are different. Existing timing
 conventions are preserved. No local wall clock or live model determines
 whether a regression passes.
