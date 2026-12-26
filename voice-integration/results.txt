@@ -1,0 +1,14 @@
+Only the CLI conflict resolved
+60 passed in 9.59s
+CLI WAV | channel 2 | zh-CN | 560 ms gap | 720 ms before next request
+Transcript ["'请读出标题'"]
+STT calls 1 captured HTTP requests 1
+Samples 26640 source closed before STT True
+Negation False next command False other track False
+1 failed in 5.95s
+Use the same language-aware detector for a single request
+Transcript ["'请读出标题，不要点击'"]
+STT calls 1 captured HTTP requests 1
+Samples 56880 source closed before STT True
+Negation True next command False other track False
+151 passed in 23.51s
