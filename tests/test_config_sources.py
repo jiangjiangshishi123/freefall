@@ -171,3 +171,12 @@ def test_doctor_explains_why_a_valid_planner_edit_has_no_effect(files, monkeypat
     assert any("FREEFALL_PROVIDER" in n and "--config-sources" in n for n in notes)
     monkeypatch.delenv("FREEFALL_PROVIDER")
     assert config.load_config().provider == "ollama:second"
+
+
+def test_offline_report_keeps_warnings_without_echoing_a_provider_or_effort(files, capsys):
+    files.write_text('provider = "ollama:private-model"\nreasoning_effort = "private-effort"\n')
+    text = report(capsys)
+    assert "warning" in text and "reasoning_effort" in text
+    assert "private" not in text
+    config.load_config()
+    assert "private-effort" in capsys.readouterr().err
