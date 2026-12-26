@@ -25,7 +25,7 @@ from ..elements import ElementStore, ElementTable
 from ..providers.base import Message
 from ..types import Frame
 
-TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"}
+TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXSecureTextField"}
 BUTTON_ROLES = {
     "AXButton",
     "AXMenuButton",
@@ -44,6 +44,7 @@ ROLE_WORDS: dict[str, set[str]] = {
     "searchbox": TEXT_ROLES,
     "bar": TEXT_ROLES,
     "button": BUTTON_ROLES,
+    "password": {"AXSecureTextField"},
     "link": {"AXLink"},
     "checkbox": {"AXCheckBox"},
     "tab": {"AXTab", "AXRadioButton"},
