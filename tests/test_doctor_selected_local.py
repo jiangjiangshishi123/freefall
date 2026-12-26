@@ -1,5 +1,7 @@
 """doctor must not say "All good" when the selected local provider cannot serve a model (#113)."""
 
+from unittest.mock import AsyncMock
+
 import httpx
 import pytest
 
@@ -31,23 +33,27 @@ def _clear_keys(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-def _doctor(monkeypatch, capsys, tmp_path, provider: str, handler) -> str:
+def _doctor(monkeypatch, capsys, tmp_path, provider: str, handler, *extra: str) -> str:
     """Run `freefall doctor` end to end with the OS checks stubbed and the local servers mocked."""
     _clear_keys(monkeypatch)
     # Voice is set up (its default needs this key), so only the planner is checked.
     monkeypatch.setenv("OPENAI_API_KEY", "x")
+    monkeypatch.delenv("FREEFALL_PROVIDER", raising=False)
+    monkeypatch.setenv("FREEFALL_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.chdir(tmp_path)
     toml = tmp_path / "freefall.toml"
     toml.write_text(f'provider = "{provider}"\ndecider = "local"\n')
     real = cli._local_servers
     monkeypatch.setattr(cli, "_local_servers", lambda cfg: real(cfg, transport=httpx.MockTransport(handler)))
     monkeypatch.setattr(cli, "_perm_checks", lambda: ALL_OK)
+    monkeypatch.setattr("freefall.capture.displays.list_displays", lambda: [])
+    monkeypatch.setattr("freefall.capture.displays.cursor_position", lambda: (0, 0))
     monkeypatch.setattr(cli, "app_selection", lambda: (None, None))
     monkeypatch.setattr(cli, "_port_open", lambda host, port: True)
     monkeypatch.setattr(cli, "pointer_check", lambda cfg: ("ok", None))
     monkeypatch.setattr(cli, "chatgpt_plan_check", lambda cfg: ("not used", None))
     monkeypatch.setattr(cli, "agent_accounts_check", lambda: [])  # no real CLI runs
-    assert main(["doctor", "--config", str(toml)]) == 0
+    assert main(["doctor", "--config", str(toml), *extra]) == 0
     return capsys.readouterr().out
 
 
@@ -118,6 +124,99 @@ def test_doctor_checks_the_configured_ollama_model(monkeypatch, capsys, tmp_path
         assert "ollama list" in out
     else:
         assert "All good" in out
+
+
+@pytest.mark.parametrize(("vendor", "server"), [("lmstudio", "LM Studio"), ("vllm", "vLLM")])
+@pytest.mark.parametrize("other", ["Team/Vision:4b", "team/Vision:8b", "Vision:8b", "Team/Vision:8b:latest"])
+def test_doctor_checks_the_exact_served_id(monkeypatch, capsys, tmp_path, vendor, server, other):
+    calls = []
+
+    def handler(request):
+        calls.append((request.method, request.url.path))
+        # A different server listing the right model does not help.
+        rows = (
+            [{"id": other}, {"id": "private-server-label"}]
+            if request.url.port == PORTS[vendor]
+            else [{"id": "Team/Vision:8b"}]
+        )
+        return httpx.Response(200, json={"data": rows})
+
+    out = _doctor(monkeypatch, capsys, tmp_path, f"{vendor}:Team/Vision:8b", handler)
+    assert calls == [("GET", "/v1/models")] * 3
+    assert "All good" not in out and "To fix (1)" in out
+    report = " ".join(out.split())
+    assert f"{server} did not list the configured model ID" in report
+    assert f"--ping --ping-spec {vendor}:YOUR_MODEL_ID" in report
+    assert "private-server-label" not in out and "not serving any model" not in out
+
+
+@pytest.mark.parametrize("vendor", ["lmstudio", "vllm"])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"data": [{"id": "other"}, {"id": "Team/Vision:8b"}]},
+        {"data": [{"id": "other"}, {"id": "   "}, None]},
+        {"data": [{"id": "other"}], "has_more": True},
+        {"data": [{"id": "other"}], "next": "private-server-label"},
+        {"data": [{"id": "other"}], "total": 2},
+        {"data": [{"id": "other"}], "next_page_token": "private-server-label"},
+    ],
+)
+def test_doctor_accepts_matches_and_skips_incomplete_id_lists(monkeypatch, capsys, tmp_path, vendor, payload):
+    out = _doctor(
+        monkeypatch, capsys, tmp_path, f"{vendor}:Team/Vision:8b", _only(vendor, httpx.Response(200, json=payload))
+    )
+    assert "All good" in out and "not listed" not in out
+    assert "private-server-label" not in out
+
+
+@pytest.mark.parametrize("vendor", ["lmstudio", "vllm"])
+def test_doctor_does_not_compare_ids_on_remote_gateways(monkeypatch, capsys, tmp_path, vendor):
+    monkeypatch.setenv(f"FREEFALL_{vendor.upper()}_BASE_URL", "https://server.invalid/v1")
+    out = _doctor(monkeypatch, capsys, tmp_path, f"{vendor}:different", lambda _: httpx.Response(200, json=MODELS))
+    assert "All good" in out and "not listed" not in out
+
+
+def test_doctor_does_not_follow_or_report_a_second_page(monkeypatch, capsys, tmp_path):
+    hosts = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        return httpx.Response(200, json=MODELS, headers={"link": '<https://next.invalid/>; rel="next"'})
+
+    out = _doctor(monkeypatch, capsys, tmp_path, "lmstudio:other", handler)
+    assert len(hosts) == 3 and "next.invalid" not in hosts
+    assert "All good" in out and "not listed" not in out and "next.invalid" not in out
+
+
+@pytest.mark.parametrize(
+    ("spec", "ok", "fix"),
+    [
+        ("vllm:alias", True, False),
+        ("vllm:alias", False, True),
+        ("vllm:fixture", True, True),
+        ("lmstudio:alias", True, True),
+    ],
+)
+def test_doctor_respects_a_successful_ping_of_the_exact_alias(monkeypatch, capsys, tmp_path, spec, ok, fix):
+    ping = AsyncMock(return_value=(ok, "ping result"))
+    monkeypatch.setattr(cli, "_ping", ping)
+    out = _doctor(
+        monkeypatch,
+        capsys,
+        tmp_path,
+        "vllm:alias",
+        lambda _: httpx.Response(200, json=MODELS),
+        "--ping",
+        "--ping-spec",
+        spec,
+    )
+    ping.assert_awaited_once()
+    report = " ".join(out.split())
+    assert "not listed" in report
+    assert ("vLLM did not list" in report) is fix
+    assert ("answered the text ping" in report) is not fix
+    assert ("All good" in report) is not fix
 
 
 def test_doctor_fix_names_the_server_and_another_local_one(monkeypatch):

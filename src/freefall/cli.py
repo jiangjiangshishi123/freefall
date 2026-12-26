@@ -367,6 +367,7 @@ def _is_loopback(url: str) -> bool:
 
 
 OLLAMA_MODEL_NOT_LISTED = " (configured model not listed)"
+SERVED_ID_NOT_LISTED = " (configured model ID not listed)"
 
 
 def _ollama_model_name(model: str) -> str:
@@ -382,7 +383,7 @@ def _ollama_model_name(model: str) -> str:
     return "/".join(parts)
 
 
-def _local_server_status(r, url: str, *, ollama_model: str = "") -> str:
+def _local_server_status(r, url: str, *, ollama_model: str = "", served_id: str = "") -> str:
     if r.status_code != 200:
         return f"HTTP {r.status_code} ({url})"
     try:
@@ -401,6 +402,18 @@ def _local_server_status(r, url: str, *, ollama_model: str = "") -> str:
     if ollama_model and data and all(isinstance(item, dict) and isinstance(item.get("id"), str) for item in data):
         if _ollama_model_name(ollama_model) not in {_ollama_model_name(item["id"]) for item in data}:
             status += OLLAMA_MODEL_NOT_LISTED
+    # LM Studio and vLLM receive the exact model ID. Don't apply Ollama's
+    # registry/tag defaults or infer absence from a partial list.
+    if (
+        served_id
+        and count
+        and count == len(data)
+        and payload.get("total", count) == count
+        and not any(payload.get(k) for k in ("has_more", "next", "next_page_token"))
+        and "next" not in r.links
+        and all(row["id"] != served_id for row in data)
+    ):
+        status += SERVED_ID_NOT_LISTED
     return status
 
 
@@ -425,14 +438,16 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
                 continue
             loopback = _is_loopback(url)
             c = local_c if loopback else remote_c
-            model = local_ollama_model if loopback and vendor == selected_vendor == "ollama" else ""
+            selected = loopback and vendor == selected_vendor
+            model = local_ollama_model if selected and vendor == "ollama" else ""
+            served_id = selected_model if selected and vendor in ("lmstudio", "vllm") else ""
             # A gateway that asks for a key (public #1283): the vendor's own key,
             # to that vendor's configured address only.
             key = cfg.api_key(vendor)
             headers = {"authorization": f"Bearer {key}"} if key else None
             try:
                 r = await c.get(f"{url}/models", headers=headers)
-                out.append((vendor, _local_server_status(r, url, ollama_model=model)))
+                out.append((vendor, _local_server_status(r, url, ollama_model=model, served_id=served_id)))
             except Exception:
                 out.append((vendor, f"not running ({url})"))
     return out
@@ -936,6 +951,7 @@ def cmd_doctor(args) -> int:
         how = "Freefall.app starts one by itself; by hand: freefall serve"
     print_report("Brain on 127.0.0.1:8765: " + ("running" if brain_up else f"not running ({how})"), rest="  ")
     failed_pings = []
+    selected_ping_ok = False
     if args.ping:
         print("\nPing (tiny text requests, provider charges may apply):")
         specs = args.ping_spec or _ping_specs(cfg)
@@ -944,6 +960,8 @@ def cmd_doctor(args) -> int:
             print(f"  {spec:<40} {message}")
             if not ok:
                 failed_pings.append(spec)
+            elif split_spec(spec) == split_spec(cfg.provider):
+                selected_ping_ok = True
     point_line, point_fix = pointer_check(cfg)
     print_report(f"Pointer lane: {point_line}", rest="  ")
     voice_line, voice_fix = voice_check(cfg)
@@ -964,11 +982,25 @@ def cmd_doctor(args) -> int:
             print(f"\nNote (only for freefall run in this terminal, Freefall.app does not need it): {fix}")
     if failed_pings:
         fixes.append(f"Check the ping results above for {', '.join(failed_pings)}. Verify the model name and access.")
-    if dict(local).get("ollama", "").endswith(OLLAMA_MODEL_NOT_LISTED):
+    local_status = dict(local)
+    if local_status.get("ollama", "").endswith(OLLAMA_MODEL_NOT_LISTED):
         fixes.append(
             f"Ollama did not list the configured model {cfg.provider}. "
             "Run ollama list to check the name and tag. Select a listed model or pull the one you want."
         )
+    vendor, _ = split_spec(cfg.provider)
+    if vendor in ("lmstudio", "vllm") and local_status.get(vendor, "").endswith(SERVED_ID_NOT_LISTED):
+        # A server can accept aliases that do not appear in /models.
+        if selected_ping_ok:
+            print_report("The configured model answered the text ping even though its ID was not listed.")
+        else:
+            where = "the model ID in LM Studio" if vendor == "lmstudio" else "the model name served by vLLM"
+            fixes.append(
+                f"{LOCAL_SERVERS[vendor][0]} did not list the configured model ID. "
+                f"Check {where}, including case. An alias may still work. "
+                f"To send a text request, add --ping --ping-spec {vendor}:YOUR_MODEL_ID "
+                "to this doctor command, replacing YOUR_MODEL_ID first."
+            )
     if point_fix:
         fixes.append(point_fix)
     if voice_fix:
