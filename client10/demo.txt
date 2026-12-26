@@ -1,0 +1,38 @@
+Main 97ea463f    |    Local WebSocket, synthetic frames and a recording planner
+Inject a recoverable failure allocating task ID 2 in a three-item request.
+$ python wire-repro.py
+start None reply bad_event
+  visible [('first request', 'active')]
+  keep_going None
+  planner received []
+start 'collect notes' reply bad_event
+  visible [('collect notes', 'active'), ('first request', 'queued')]
+  keep_going True
+  planner received ['collect notes', 'first request']
+start '1. collect notes\n2. read calendar' reply bad_event
+  visible [('collect notes', 'active'), ('read calendar', 'queued'), ('first request', 'queued')]
+  keep_going True
+  planner received ['collect notes', 'read calendar', 'first request']
+$ pytest tests/test_task_list_admission.py -k "not batch_api"
+23 failed, 2 passed, 5 deselected in 1.99s
+
+PR 0e1b1364    |    The original tasks and the queue policy survive unchanged
+$ python wire-repro.py
+start None reply bad_event
+  visible []
+  keep_going None
+  planner received []
+start 'collect notes' reply bad_event
+  visible [('collect notes', 'active')]
+  keep_going None
+  planner received ['collect notes']
+start '1. collect notes\n2. read calendar' reply bad_event
+  visible [('collect notes', 'active'), ('read calendar', 'queued')]
+  keep_going False
+  planner received ['collect notes', 'read calendar']
+$ pytest tests/test_task_list_admission.py -k "not batch_api"
+25 passed, 5 deselected in 1.93s
+
+After storage checks    |    Nested transactions, on-disk history and title redaction
+$ pytest tests/test_task_list_admission.py
+30 passed in 2.24s
