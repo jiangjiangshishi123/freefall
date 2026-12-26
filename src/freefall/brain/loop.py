@@ -2537,6 +2537,7 @@ class Brain:
         # The element table read for this frame (the client sends it just
         # after the frame); none when the client sends no tables or its newest
         # one is for another frame size.
+        previous, hold = self.table, self._hold
         self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
         self._table_for = frame.seq
         # A new turn: lines that move focus have run, and client_focus() reads
@@ -2632,7 +2633,13 @@ class Brain:
         watchers: list[asyncio.Task] = []
 
         async def dispatcher() -> None:
-            nonlocal unfinished
+            nonlocal unfinished, prefetched
+            if hold is not None and previous and table and previous is not table:
+                # A completed task or an unsettled screen cancels this turn
+                # without releasing the hold. Never speculate on those frames.
+                await hold.wait()
+                if not n_cmds and not rejected and self._still_planning_on(frame, table):
+                    prefetched = self._prefetch_first_press(frame, table, previous)
             while True:
                 item = await queue.get()
                 if item is None:
@@ -2885,14 +2892,40 @@ class Brain:
         # The dispatcher may have stopped after the provider's last chunk.
         return n_cmds, stopped or self.killswitch.stopped
 
-    def _prefetch_first_press(self, frame: Frame, table) -> bool:
+    def _still_planning_on(self, frame: Frame, table) -> bool:
+        """The completion check saw this frame and nothing has superseded it.
+
+        Identical heartbeats can advance the sequence on an unchanged table.
+        Ask about the planner's frame itself, never transfer a score to another.
+        """
+        latest = self.ring.newest()
+        return (
+            not self._stopping()
+            and not self._early_wait
+            and self._early_wait_frame is frame
+            and latest is not None
+            and latest.display == frame.display
+            and table.fits(latest.width, latest.height)
+            and latest.jpeg == frame.jpeg
+            and not self._frames_held_now()
+            and (self.frame_ready is None or self.frame_ready(frame))
+            and table.frame_seq >= frame.seq
+            and self.elements is not None
+            and self.elements.for_frame(frame.width, frame.height) is table
+        )
+
+    def _prefetch_first_press(self, frame: Frame, table, previous=None) -> bool:
         """Guess the first press of this reply (first_press.py) and have the
         gate ask its risk question now, as it would ask it for that line:
         only for a line the gate would ask the decider about. True when it
         asked."""
         if table is None or self.cfg.guide or not hasattr(self.gate, "prefetch_risk"):
             return False
-        n = first_press.guess(self.task, first_press.candidates(table))
+        n = (
+            first_press.guess(self.task, first_press.candidates(table))
+            if previous is None
+            else first_press.follow_up(self.task, previous, table)
+        )
         if n is None:
             return False
         cmd = parse_line(f"press #{n}", width=frame.width, height=frame.height, elements=table)
@@ -3922,6 +3955,7 @@ class Brain:
                 # judges it; the planner's commands wait for the answer.
                 self._hold = asyncio.Event()
                 self._early_wait = None
+                self._early_wait_frame = None
                 early = asyncio.create_task(self._early_done())
             self._turn_mutated = False
             self._inspected = self._showed = self._refused_turn = False

@@ -11,6 +11,7 @@ import asyncio
 import pytest
 
 from brain_host import as_brain_host
+from freefall.act.executor import ExecResult
 from freefall.brain import first_press
 from freefall.commands import parse_line
 from freefall.decide.fake import FakeDecider
@@ -210,3 +211,107 @@ def test_no_guess_without_a_table_or_in_guide_mode():
     brain.cfg.guide = True
     assert brain._prefetch_first_press(brain.ring.newest(), table(ACTIONS)) is False
     assert not brain.gate._early
+
+
+ARCHIVE = dict(ACTIONS, n=8, role="AXMenuItem", title="Archive")
+RENAME = dict(ARCHIVE, n=9, title="Rename")
+
+
+def test_new_menu_item_is_scored_while_the_planner_writes_its_next_line():
+    # Observe event order instead of timing the network or sleeping for a speedup.
+    brain, d = brain_with_table(["press #3\n", "press #8\n", 'done "ok"\n'], ACTIONS, delay=0)
+    brain.cfg.dry_run = False
+    brain.cfg.replan_check = False
+    brain.cfg.app_response_timeout_s = 0.01
+    d.delay_s = 0
+    d.answers["step_done"] = 0.1
+    seen = []
+    stream = brain.provider.stream
+
+    async def reply(*args, **kwargs):
+        if len(brain.provider.calls) == 1:
+            # Hold the second line until the completion check has released
+            # the turn and the decider has had a chance to run.
+            if brain._hold is not None:
+                await brain._hold.wait()
+            for _ in range(3):
+                await asyncio.sleep(0)
+            seen.extend(c["text"].splitlines()[0] for c in risk_calls(d))
+        async for chunk in stream(*args, **kwargs):
+            yield chunk
+
+    async def settle():
+        new = brain.ring.push(frame(2))
+        brain.elements.put(table(ACTIONS, ARCHIVE, RENAME, seq=new.seq))
+        if len(brain.provider.calls) == 2:
+            d.answers["step_done"] = 0.95
+        return False
+
+    async def acknowledge(cmd, frame):
+        return ExecResult(cmd, posted_t=brain.clock.now())
+
+    brain.executor.execute = acknowledge
+    brain.provider.stream = reply
+    brain._settle = settle
+    result = asyncio.run(brain.run(TASK))
+    assert result.status == "done", result
+    assert seen == ["Proposed action: press #3", "Proposed action: press #8"]
+    assert len(risk_calls(d)) == 2
+    assert first_line(result, "press #8").extra["risk_backend"] == "fake"
+    assert not brain.gate._early
+
+
+def test_follow_up_needs_one_new_named_target_not_its_position():
+    previous = table(ACTIONS, SEARCH)
+    links = [dict(SEARCH, n=n, role="AXLink", title=f"Report link {n}") for n in (3, 2, 1)]
+    results = table(*links, seq=2)
+    assert first_press.follow_up("Search for Report, then open the second link.", previous, results) == 2
+    assert first_press.follow_up("Find Report and click on link 3", previous, results) == 3
+    assert first_press.follow_up("Search for Report, then open the link", previous, results) is None
+    assert first_press.follow_up("Choose the first link", previous, results) is None
+    assert first_press.follow_up("Search and open the second", previous, results) is None
+    assert first_press.follow_up("Find it and select link 7", previous, results) is None
+
+
+def test_unchanged_ambiguous_or_partial_controls_do_not_prompt_a_follow_up():
+    for new in (
+        table(ARCHIVE),  # old sequence
+        table(dict(ARCHIVE, enabled=False), seq=2),
+        table(ARCHIVE, dict(ARCHIVE, n=17, title="Archive all"), seq=2),
+        table(ARCHIVE, *(dict(SEARCH, n=n) for n in range(20, 50)), seq=2),
+    ):
+        assert first_press.follow_up(TASK, table(ACTIONS), new) is None
+    current = table(ARCHIVE, seq=2)
+    assert first_press.follow_up(TASK, table(dict(ARCHIVE, n=1)), current) is None
+    previous = table(ACTIONS)
+    assert first_press.follow_up(TASK, previous, current) == 8
+    previous.truncated = True
+    assert first_press.follow_up(TASK, previous, current) is None
+    current.truncated = True
+    assert first_press.follow_up(TASK, table(ACTIONS), current) is None
+
+
+def test_follow_up_requires_the_same_pixels_table_and_completed_readiness_check():
+    brain, _ = brain_with_table([], ARCHIVE)
+    old = brain.ring.newest()
+    current = brain.elements.latest
+    assert not brain._still_planning_on(old, current)
+    brain._early_wait_frame = old
+    assert brain._still_planning_on(old, current)
+    # A heartbeat with the same picture and the same table may arrive during the check.
+    heartbeat = brain.ring.push(Frame(old.jpeg, W, H, old.t + 0.1, display=DISPLAY))
+    brain.elements.receive({"table": current.table, "frame_seq": heartbeat.seq, "frame": [W, H], "unchanged": True})
+    assert brain._still_planning_on(old, current)
+    brain._early_wait = "loading"
+    assert not brain._still_planning_on(old, current)
+    brain._early_wait = None
+    brain.frames_held = lambda: "paused"
+    assert not brain._still_planning_on(old, current)
+    brain.frames_held = None
+    brain.frame_ready = lambda f: f is heartbeat
+    assert not brain._still_planning_on(old, current)
+    brain.frame_ready = None
+    brain.elements.put(table(ARCHIVE, seq=heartbeat.seq))
+    assert not brain._still_planning_on(old, current)
+    brain.ring.push(frame(3))
+    assert not brain._still_planning_on(old, brain.elements.latest)

@@ -1,9 +1,9 @@
-"""The first press of a task, guessed while the planner writes its reply.
+"""The first press of a reply, guessed while the planner writes it.
 
-The planner still writes every line, and only its lines run. While it
-thinks, the brain guesses which element its first press lands on: the one
-pressable element of the turn's table whose name shares the most words with
-the request. The safety gate asks that line's risk question at once
+The planner still writes every line, and only its lines run. The first
+turn uses word overlap. A later turn needs a newly visible control named
+in a follow-up instruction, and the previous step must have been judged
+incomplete. The safety gate asks that line's risk question at once
 (SafetyGate.prefetch_risk). When the planner's line is that exact line on
 the same frame, the gate takes the answer it already has instead of asking
 again; any other line is checked as before. So nothing runs, and nothing
@@ -69,3 +69,40 @@ def guess(task: str, cands: list[tuple[int, dict]]) -> int | None:
     if not scored or scored[0][0] == 0 or (len(scored) > 1 and scored[1][0] == scored[0][0]):
         return None
     return scored[0][1]
+
+
+# "Open the folder and choose Reports", "search, then open the second link".
+# A number must be in the label itself. Never infer order from table positions.
+_NEXT = re.compile(r"\b(?:then|and)\s+(?:open|choose|select|press|click|pick)\s+(?:on\s+)?", re.I)
+_ORDINAL = {
+    w: str(i) for i, w in enumerate("first second third fourth fifth sixth seventh eighth ninth tenth".split(), 1)
+}
+
+
+def follow_up(task: str, previous, table) -> int | None:
+    """Only a newly visible, unambiguous target named in the last instruction.
+
+    A changed element number is not evidence of a new control. Compare names
+    across the two complete tables, even when a menu displaced earlier rows.
+    """
+    if previous.truncated or table.truncated or table.frame_seq <= previous.frame_seq:
+        return None
+    if not previous.fits(table.width, table.height):
+        return None
+    parts = _NEXT.split(task)
+    if len(parts) == 1:
+        return None
+    wanted = {_ORDINAL.get(w, w) for w in words(parts[-1])}
+    if not wanted or all(w.isdecimal() for w in wanted):
+        return None
+    current = candidates(table)
+    if len(current) == MAX_CANDIDATES:
+        return None  # a tie beyond the candidate budget would be invisible
+    matches = [(n, el) for n, el in current if wanted <= words(element_name(el))]
+    if len(matches) != 1:
+        return None
+    n, el = matches[0]
+    name = element_name(el).casefold()
+    if any(element_name(old).casefold() == name for old in previous.elements.values()):
+        return None
+    return n
