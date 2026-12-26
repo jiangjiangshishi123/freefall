@@ -1,0 +1,24 @@
+Freefall   /   local menu and fake planner   /   no provider or desktop input
+Before   372877ba with main 97ea463f
+$ python inspect-batch.py
+decision batch ['risk']
+decision batch ['step_done', 'page_loading', 'sheet_opening', 'agent_acting']
+decision batch ['risk']
+outcome RuntimeError expected both the second planner call and an early check
+$ pytest tests/test_bench_decision_overlap.py -k "trial_scores_the_goal and continue"
+1 failed, 16 deselected in 0.58s
+
+After    c4269602    /    only the first step_done answer gets the fixture delay
+$ python inspect-batch.py
+decision batch ['risk']
+decision batch ['step_done', 'page_loading', 'sheet_opening', 'agent_acting']
+decision batch ['risk']
+decision batch ['step_done']
+outcome completed
+$ pytest tests/test_bench_decision_overlap.py
+....................                                                                            [100%]
+20 passed in 0.82s
+
+$ python scripts/bench_decision_overlap.py --pairs 4 --check-ms 100 --prefill-ms 250 --json
+verified 64 trials {'completed': 32, 'incorrect': 16, 'cancelled': 16}
+The 16 deliberately false finishes still fail the independent goal check.
