@@ -972,9 +972,11 @@ async def _run_async(args, cfg: Config) -> int:
     live = bool(args.live)
     clock = SessionClock()
     out = Printer(clock)
-    tele = Telemetry(cfg.runs_dir, clock)
+    tele = Telemetry(cfg.runs_dir, clock, enabled=not args.no_history)
     mode = "LIVE" if live else "dry-run (nothing is injected)"
     out(f"freefall {__version__} | mode={mode} | session {tele.session_id}")
+    if args.no_history:
+        out("history off: tasks and notes stay in memory for this run, no replay log is written")
 
     provider = get_provider(cfg.provider, cfg)
     for note in cfg.kept_local:
@@ -1043,7 +1045,10 @@ async def _run_async(args, cfg: Config) -> int:
             fast_path=cfg.risk_fast_path,
         )
 
-    tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
+    # Isolate reads as well as writes. Even a dry run puts unfinished task
+    # titles in the planner prompt and can close an earlier task of the same name.
+    task_path = ":memory:" if args.no_history else Path(cfg.data_dir) / "tasks.sqlite"
+    tasks = TaskStore(task_path, session=tele.session_id)
     from .act.ax import element_chain
     from .act.focus import make_front_app
 
@@ -1206,6 +1211,8 @@ async def _run_async(args, cfg: Config) -> int:
             monitor.stop()
         if voice_task:
             voice_task.cancel()
+        tasks.close()
+        tele.close()
         await aclose_all()
 
     if n > 1:
@@ -1222,9 +1229,8 @@ async def _run_async(args, cfg: Config) -> int:
         f"\ncapture: {cs['grabs']} grabs, {cs['kept']} kept by change gate, last grab {cs['grab_ms']} ms, "
         f"encode {cs['encode_ms']} ms" + (f", errors {cs['errors']} ({capturer.last_error})" if cs["errors"] else "")
     )
-    print(f"log: {tele.path}")
-    tele.close()
-    tasks.close()
+    if tele.path is not None:
+        print(f"log: {tele.path}")
     ok = {"done", "asked", "max_turns"} | ({"unverified"} if not live else set())  # dry-run cannot verify
     if n > 1:
         # Every task of the list ran and ended well (a question for the user ends the list early).
@@ -1661,7 +1667,14 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--yes-live", action="store_true", help="skip the interactive live-mode confirmation")
     r.add_argument("--max-turns", type=int, help="turn limit (default: 10 with --live, 6 in dry-run)")
     r.add_argument("--fps", type=float)
-    r.add_argument("--runs-dir")
+    history = r.add_mutually_exclusive_group()
+    history.add_argument("--runs-dir", help="directory for this run's local replay log")
+    history.add_argument(
+        "--no-history",
+        action="store_true",
+        help="start with an empty task list, keep tasks and notes in memory and skip the replay log. "
+        "Terminal output and what goes to the selected providers are otherwise unchanged.",
+    )
     r.add_argument("--no-tap", action="store_true", help="disable the input monitor (dry-run only on Windows)")
     r.add_argument(
         "--no-confirm", action="store_true", help="never ask before sending, deleting, paying or entering credentials"

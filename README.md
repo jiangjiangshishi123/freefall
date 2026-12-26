@@ -223,6 +223,13 @@ freefall run --dry-run --text "search for Jev in the browser" \
   --provider openrouter:anthropic/claude-haiku-5.5 --decider openai:gpt-6-luna
 ```
 
+For a one-off request, add `--no-history` to `freefall run`. The planner starts
+with an empty task list. Tasks and notes last for this invocation only, including
+when you give several `--text` arguments. Freefall leaves your saved tasks alone
+and writes no replay log. You still see timings in the terminal. This option
+doesn't hide shell history or terminal output, or change which providers receive
+the current request and screen. Omit it to resume saved work or use `--runs-dir`.
+
 When the dry run looks right, go live. Freefall asks you to confirm first. Press **Esc twice** within one second to stop everything; touching the mouse or keyboard pauses the agent.
 
 ```bash
