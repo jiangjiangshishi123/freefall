@@ -1,0 +1,67 @@
+STAGE 1  Main d39501b3   |   Before numbered list support
+$ ./run.sh main examples
+ZH  任务清单：  /  1、打开备忘录  /  2、打开日历
+    FAIL   two independent tasks   |   records 1   scripted calls 1
+JP  タスク一覧：  /  （１）メモを開く  /  （２）カレンダーを開く
+    FAIL   two independent tasks   |   records 1   scripted calls 1
+ZH  任务清单：  /  1、确认库存充足后，  /  2、提交订单
+    PASS   keep one request   |   records 1   scripted calls 1
+JP  タスク一覧：  /  1、宛先を確認する  /  2、承認後、送信する
+    PASS   keep one request   |   records 1   scripted calls 1
+ZH  任务清单：  /  1、把下面两行原样写入备忘录  /  2、打开日历  /  3、清空草稿
+    PASS   keep one request   |   records 1   scripted calls 1
+JP  タスク一覧：  /  1、次の二行をメモにそのまま書き込む  /  2、予定表を開く  /  3、下書きを削除する
+    PASS   keep one request   |   records 1   scripted calls 1
+JP  タスク一覧：  /  1、天気を確認する  /  2、再生リストを表示する
+    FAIL   two independent tasks   |   records 1   scripted calls 1
+STAGE 2  Existing PR 1d4528b3   |   Independent tasks split, so do some quotations
+$ ./run.sh head examples
+ZH  任务清单：  /  1、打开备忘录  /  2、打开日历
+    PASS   two independent tasks   |   records 2   scripted calls 2
+JP  タスク一覧：  /  （１）メモを開く  /  （２）カレンダーを開く
+    PASS   two independent tasks   |   records 2   scripted calls 2
+ZH  任务清单：  /  1、确认库存充足后，  /  2、提交订单
+    FAIL   keep one request   |   records 2   scripted calls 2
+JP  タスク一覧：  /  1、宛先を確認する  /  2、承認後、送信する
+    FAIL   keep one request   |   records 2   scripted calls 2
+ZH  任务清单：  /  1、把下面两行原样写入备忘录  /  2、打开日历  /  3、清空草稿
+    FAIL   keep one request   |   records 3   scripted calls 3
+JP  タスク一覧：  /  1、次の二行をメモにそのまま書き込む  /  2、予定表を開く  /  3、下書きを削除する
+    FAIL   keep one request   |   records 3   scripted calls 3
+JP  タスク一覧：  /  1、天気を確認する  /  2、再生リストを表示する
+    FAIL   two independent tasks   |   records 1   scripted calls 1
+STAGE 3  Local candidate 52df026e   |   Keep conditions and literal text together
+$ ./run.sh candidate-forward examples
+ZH  任务清单：  /  1、打开备忘录  /  2、打开日历
+    PASS   two independent tasks   |   records 2   scripted calls 2
+JP  タスク一覧：  /  （１）メモを開く  /  （２）カレンダーを開く
+    PASS   two independent tasks   |   records 2   scripted calls 2
+ZH  任务清单：  /  1、确认库存充足后，  /  2、提交订单
+    PASS   keep one request   |   records 1   scripted calls 1
+JP  タスク一覧：  /  1、宛先を確認する  /  2、承認後、送信する
+    PASS   keep one request   |   records 1   scripted calls 1
+ZH  任务清单：  /  1、把下面两行原样写入备忘录  /  2、打开日历  /  3、清空草稿
+    PASS   keep one request   |   records 1   scripted calls 1
+JP  タスク一覧：  /  1、次の二行をメモにそのまま書き込む  /  2、予定表を開く  /  3、下書きを削除する
+    PASS   keep one request   |   records 1   scripted calls 1
+JP  タスク一覧：  /  1、天気を確認する  /  2、再生リストを表示する
+    PASS   two independent tasks   |   records 2   scripted calls 2
+STAGE 4  Offline verification   |   Two clean merge orders, identical tree 8d72bfac
+$ ./run.sh REVISION localized | controls | extra
+main                 localized     6 failed, 20 passed in 0.39s
+head                 localized     26 passed in 0.39s
+head                 extra         33 failed, 8 passed in 0.04s
+candidate-forward    localized     26 passed in 0.37s
+candidate-forward    controls      41 passed in 0.41s
+candidate-forward    extra         41 passed in 0.03s
+candidate-reverse    localized     26 passed in 0.38s
+candidate-reverse    controls      41 passed in 0.46s
+candidate-reverse    extra         41 passed in 0.03s
+$ ./run.sh candidate-reverse sessions
+first_failure        records  3   scripted calls  1   remaining stopped 2
+second_failure       records  3   scripted calls  2   remaining stopped 1
+decline              records  3   scripted calls  2   remaining stopped 1
+asked                records  3   scripted calls  1   remaining stopped 2
+max20                records 20   scripted calls 20   remaining stopped 0
+above20              records  1   scripted calls  1   remaining stopped 0
+Verified 23 scripted sessions. All guarded calls stayed at zero.

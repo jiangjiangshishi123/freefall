@@ -1,0 +1,82 @@
+main 855d3eeb535fd69f07bb223c2dac695e5e71addf
+head 1d4528b320980d6f79e480b88ae80603fcd1fa10
+candidate 52df026ea98ea79fbe09434fc450bbd7222f1ad2
+forward 86347f6612a90f7f962be5245fa21fea17a93975
+reverse 86347f6612a90f7f962be5245fa21fea17a93975
+candidate-forward 5c9300b121a0fe38894487eefc975cc530b6f333
+candidate-reverse 5c9300b121a0fe38894487eefc975cc530b6f333
+main localized 6 failed, 20 passed in 0.41s
+main controls 41 passed in 0.52s
+main extra 8 failed, 33 passed in 0.03s
+ZH  任务清单：  /  1、打开备忘录  /  2、打开日历
+    FAIL   two independent tasks   |   records 1   scripted calls 1
+JP  タスク一覧：  /  （１）メモを開く  /  （２）カレンダーを開く
+    FAIL   two independent tasks   |   records 1   scripted calls 1
+ZH  任务清单：  /  1、确认库存充足后，  /  2、提交订单
+    PASS   keep one request   |   records 1   scripted calls 1
+JP  タスク一覧：  /  1、宛先を確認する  /  2、承認後、送信する
+    PASS   keep one request   |   records 1   scripted calls 1
+ZH  任务清单：  /  1、把下面两行原样写入备忘录  /  2、打开日历  /  3、清空草稿
+    PASS   keep one request   |   records 1   scripted calls 1
+JP  タスク一覧：  /  1、次の二行をメモにそのまま書き込む  /  2、予定表を開く  /  3、下書きを削除する
+    PASS   keep one request   |   records 1   scripted calls 1
+JP  タスク一覧：  /  1、天気を確認する  /  2、再生リストを表示する
+    FAIL   two independent tasks   |   records 1   scripted calls 1
+Guard assertions OK. Scripted sessions 7 native=0 input=0 capture=0 telemetry=0 HTTP=0 network=0 provider=0 account=0
+head localized 26 passed in 0.48s
+head controls 41 passed in 0.44s
+head extra 33 failed, 8 passed in 0.05s
+ZH  任务清单：  /  1、打开备忘录  /  2、打开日历
+    PASS   two independent tasks   |   records 2   scripted calls 2
+JP  タスク一覧：  /  （１）メモを開く  /  （２）カレンダーを開く
+    PASS   two independent tasks   |   records 2   scripted calls 2
+ZH  任务清单：  /  1、确认库存充足后，  /  2、提交订单
+    FAIL   keep one request   |   records 2   scripted calls 2
+JP  タスク一覧：  /  1、宛先を確認する  /  2、承認後、送信する
+    FAIL   keep one request   |   records 2   scripted calls 2
+ZH  任务清单：  /  1、把下面两行原样写入备忘录  /  2、打开日历  /  3、清空草稿
+    FAIL   keep one request   |   records 3   scripted calls 3
+JP  タスク一覧：  /  1、次の二行をメモにそのまま書き込む  /  2、予定表を開く  /  3、下書きを削除する
+    FAIL   keep one request   |   records 3   scripted calls 3
+JP  タスク一覧：  /  1、天気を確認する  /  2、再生リストを表示する
+    FAIL   two independent tasks   |   records 1   scripted calls 1
+Guard assertions OK. Scripted sessions 7 native=0 input=0 capture=0 telemetry=0 HTTP=0 network=0 provider=0 account=0
+forward localized 26 passed in 0.60s
+forward controls 41 passed in 0.54s
+forward extra 33 failed, 8 passed in 0.08s
+reverse localized 26 passed in 0.59s
+reverse controls 41 passed in 0.78s
+reverse extra 33 failed, 8 passed in 0.10s
+candidate localized 26 passed in 0.53s
+candidate controls 41 passed in 0.69s
+candidate extra 41 passed in 0.04s
+ZH  任务清单：  /  1、打开备忘录  /  2、打开日历
+    PASS   two independent tasks   |   records 2   scripted calls 2
+JP  タスク一覧：  /  （１）メモを開く  /  （２）カレンダーを開く
+    PASS   two independent tasks   |   records 2   scripted calls 2
+ZH  任务清单：  /  1、确认库存充足后，  /  2、提交订单
+    PASS   keep one request   |   records 1   scripted calls 1
+JP  タスク一覧：  /  1、宛先を確認する  /  2、承認後、送信する
+    PASS   keep one request   |   records 1   scripted calls 1
+ZH  任务清单：  /  1、把下面两行原样写入备忘录  /  2、打开日历  /  3、清空草稿
+    PASS   keep one request   |   records 1   scripted calls 1
+JP  タスク一覧：  /  1、次の二行をメモにそのまま書き込む  /  2、予定表を開く  /  3、下書きを削除する
+    PASS   keep one request   |   records 1   scripted calls 1
+JP  タスク一覧：  /  1、天気を確認する  /  2、再生リストを表示する
+    PASS   two independent tasks   |   records 2   scripted calls 2
+Guard assertions OK. Scripted sessions 7 native=0 input=0 capture=0 telemetry=0 HTTP=0 network=0 provider=0 account=0
+Generated format counts {"cli": 12, "colon": 216, "duplicate": 216, "gaps": 216, "preamble": 216, "size_reject": 432, "trailing_prose": 216, "valid": 4104}
+first_failure        records  3   scripted calls  1   remaining stopped 2
+second_failure       records  3   scripted calls  2   remaining stopped 1
+decline              records  3   scripted calls  2   remaining stopped 1
+asked                records  3   scripted calls  1   remaining stopped 2
+max20                records 20   scripted calls 20   remaining stopped 0
+above20              records  1   scripted calls  1   remaining stopped 0
+Guard assertions OK. Scripted sessions 23 native=0 input=0 capture=0 telemetry=0 HTTP=0 network=0 provider=0 account=0
+candidate-forward localized 26 passed in 0.47s
+candidate-forward controls 41 passed in 0.49s
+candidate-forward extra 41 passed in 0.02s
+candidate-reverse localized 26 passed in 0.61s
+candidate-reverse controls 41 passed in 0.77s
+candidate-reverse extra 41 passed in 0.05s
+Verified equal observations in both integration orders.
