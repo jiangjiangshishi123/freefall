@@ -281,3 +281,64 @@ def test_reconnecting_can_reuse_response_ids_without_replaying_old_text(monkeypa
         assert [c.kwargs["text"] for c in session.emit.await_args_list] == ["First.", "Second."]
 
     asyncio.run(run())
+
+
+def test_corrected_and_final_only_captions_do_not_add_words_to_echo_matching(monkeypatch):
+    from freefall.live.echo import TranscriptEcho
+
+    raw = []
+    note = TranscriptEcho.note
+
+    def record(self, text, now):
+        raw.append(text)
+        note(self, text, now)
+
+    monkeypatch.setattr(TranscriptEcho, "note", record)
+    captions, _ = replay(
+        created("a"),
+        delta("a", "The draft was sent.", audio=True),
+        done("a", message("a", "The draft was not sent.", audio=True)),
+        created("b"),
+        done("b", message("b", "Only in the final caption.")),
+    )
+    assert [text for text, final in captions if final] == ["The draft was not sent.", "Only in the final caption."]
+    assert raw == ["The draft was sent."]
+
+
+def test_late_cancellation_flushes_playback_without_erasing_the_active_caption():
+    async def run():
+        events = [
+            created("old"),
+            dict(type="response.output_audio.delta", delta="AAE="),
+            created("current"),
+            delta("current", "New "),
+            delta("old", "late"),
+            done("old", status="cancelled"),
+            delta("current", "answer."),
+            done("current"),  # No terminal wording. Keep the matching streamed words.
+        ]
+        backend = OpenAIRealtimeBackend(api_key="fixture", speak=True)
+        socket = Mock(recv=AsyncMock(side_effect=map(json.dumps, events)))
+        backend._ws = socket
+        session = SimpleNamespace(clock=SimpleNamespace(now=lambda: 0.0), emit=AsyncMock(), emit_media=AsyncMock())
+        agent = LiveAgent(session, backend, None, None, speak=True)
+        try:
+            async for event in backend.events():
+                if event.kind == "audio_out":
+                    assert backend._playback.reference == bytes([0, 1])
+                if event.kind == "interrupted":
+                    assert not backend._playback.reference
+                await agent._on_event(event)
+                if socket.recv.await_count == len(events) and event.kind == "turn_complete":
+                    break
+        finally:
+            await agent.close()
+        session.emit_media.assert_awaited_once_with(3, bytes([0, 1]))
+        assert agent.metrics.interrupts == 1
+        assert [c.kwargs["text"] for c in session.emit.await_args_list if c.args[0] == "live.transcript"] == [
+            "New ",
+            "New answer.",
+            "New answer.",
+        ]
+
+    asyncio.run(run())

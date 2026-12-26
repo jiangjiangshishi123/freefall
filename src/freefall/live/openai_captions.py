@@ -82,7 +82,7 @@ class ReplyCaptions:
         self.current: str | None = None
         self.retired: deque[str] = deque(maxlen=64)
         self.part: _CaptionPart | None = None
-        self.fresh = False
+        self.visible: str | None = None  # display only, independent of the stream used for echo matching
 
     def start(self, response: object) -> None:
         rid = _caption_id(response.get("id")) if isinstance(response, dict) else None
@@ -92,7 +92,7 @@ class ReplyCaptions:
             return
         if self.current:
             self.retired.append(self.current)
-        self.current, self.part, self.fresh = rid, None, True
+        self.current, self.part, self.visible = rid, None, ""
 
     def stale(self, rid: str | None) -> bool:
         # Preserve ID-less streams, but an unidentified event can't take over
@@ -101,8 +101,11 @@ class ReplyCaptions:
 
     def delta(self, event: dict) -> dict | None:
         rid = _caption_id(event.get("response_id"))
-        if self.stale(rid) or not isinstance(event.get("delta"), str) or not event["delta"]:
+        if not isinstance(event.get("delta"), str) or not event["delta"]:
             return None
+        if self.stale(rid):
+            self.visible = self.visible or ""
+            return {"preserve_caption": True}
         self.current = self.current or rid
         kind = "output_text" if event["type"] == "response.output_text.delta" else "output_audio"
         source = _CaptionPart(
@@ -112,20 +115,21 @@ class ReplyCaptions:
             kind,
         )
         if self.current and self.part and source.earlier_than(self.part):
-            return None
+            return {"preserve_caption": True}
         # A new content part is a separate caption, even inside one response.
-        fresh = self.fresh or (self.part is not None and self.part != source)
-        self.part, self.fresh = source, False
-        return {"new_caption": True} if fresh else {}
+        previous = self.visible if self.part == source else ""
+        self.visible = ((previous or "") + event["delta"])[-400:]
+        self.part = source
+        return {"caption": self.visible}
 
     def finish(self, response: dict) -> dict:
         rid = _caption_id(response.get("id"))
         if self.stale(rid):
             return {"preserve_caption": True}
-        current, part, fresh = self.current, self.part, self.fresh
+        current, part, visible = self.current, self.part, self.visible
         if current:
             self.retired.append(current)
-        self.current, self.part, self.fresh = None, None, False
+        self.current = self.part = self.visible = None
         if rid and rid == current:
             # Individual text or transcript parts also finish on cancellation.
             # Only response.done reports the final status of the whole reply.
@@ -135,4 +139,4 @@ class ReplyCaptions:
             if caption is not None:
                 return {"caption": caption}
         # No delta in a new response: don't close an older partial as this reply.
-        return {"caption": ""} if fresh else {}
+        return {"caption": visible} if visible is not None else {}
