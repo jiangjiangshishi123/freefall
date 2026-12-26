@@ -1,0 +1,24 @@
+Main 97ea463f | Synthetic input, no external service
+Post 11.031 | decision to post 31 | post to ack 48 | round trip absent
+Post 11.095 | decision to post 95 | post to ack -16 | round trip absent
+Post None | decision to post None | post to ack None | round trip absent
+
+pytest tests/test_bench_live.py (focused cases)
+FAILED tests/test_bench_live.py::test_inconsistent_first_post_keeps_the_run_but_neither_split[10.999
+4 failed, 1 passed, 18 deselected in 0.41s
+
+PR 36553e76 | Same input on this branch
+Post 11.031 | decision to post 31 | post to ack 48 | round trip 79
+Post 11.095 | decision to post None | post to ack None | round trip 79
+Post None | decision to post None | post to ack None | round trip 79
+
+pytest tests/test_bench_live.py (focused cases)
+5 passed, 18 deselected in 0.28s
+
+Combined with main | Tree cc7bb41a
+Post 11.031 | decision to post 31 | post to ack 48 | round trip 79
+Post 11.095 | decision to post None | post to ack None | round trip 79
+Post None | decision to post None | post to ack None | round trip 79
+
+pytest tests/test_bench_live.py (focused cases)
+5 passed, 18 deselected in 0.32s

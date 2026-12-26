@@ -1,0 +1,28 @@
+Main 97ea463f | Synthetic input, no external service
+First inspections ['inspect 4 5 10 8', 'inspect 40 20 30 22', 'inspect 4 5 10 8']
+Images per planning request [1, 4, 2]
+Image 2 shows inspect (4, 5, 14, 13)
+Image 3 shows inspect (40, 20, 70, 42)
+Image 4 shows inspect (4, 5, 14, 13)
+
+pytest tests/test_inspect_context.py (focused cases)
+FAILED tests/test_inspect_context.py::test_repeated_inspect_shares_one_zoom_in_a_request_only
+2 failed, 1 passed, 7 deselected in 0.98s
+
+PR 6325f6ae | Same input on this branch
+First inspections ['inspect 4 5 10 8', 'inspect 40 20 30 22', 'inspect 4 5 10 8']
+Images per planning request [1, 3, 2]
+Image 2 shows inspect (40, 20, 70, 42)
+Image 3 shows inspect (4, 5, 14, 13)
+
+pytest tests/test_inspect_context.py (focused cases)
+3 passed, 7 deselected in 0.82s
+
+Combined with main | Tree 04e870e7
+First inspections ['inspect 4 5 10 8', 'inspect 40 20 30 22', 'inspect 4 5 10 8']
+Images per planning request [1, 3, 2]
+Image 2 shows inspect (40, 20, 70, 42)
+Image 3 shows inspect (4, 5, 14, 13)
+
+pytest tests/test_inspect_context.py (focused cases)
+3 passed, 10 deselected in 1.17s

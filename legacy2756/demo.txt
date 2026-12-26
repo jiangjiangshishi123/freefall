@@ -1,0 +1,24 @@
+Main 97ea463f | Synthetic input, no external service
+Overlapping requests 2 | JPEG encodings 2
+Independent answers 1.0 2.0
+With one later request 3 | JPEG encodings 3
+
+pytest tests/test_decision_image_reuse.py (focused cases)
+FAILED tests/test_decision_image_reuse.py::test_overlapping_questions_keep_independent_answers_and_r
+5 failed, 2 passed in 0.78s
+
+PR 25146ffb | Same input on this branch
+Overlapping requests 2 | JPEG encodings 1
+Independent answers 1.0 2.0
+With one later request 3 | JPEG encodings 2
+
+pytest tests/test_decision_image_reuse.py (focused cases)
+7 passed in 0.47s
+
+Combined with main | Tree f1dd3a04
+Overlapping requests 2 | JPEG encodings 1
+Independent answers 1.0 2.0
+With one later request 3 | JPEG encodings 2
+
+pytest tests/test_decision_image_reuse.py (focused cases)
+7 passed in 0.32s

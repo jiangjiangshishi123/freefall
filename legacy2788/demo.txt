@@ -1,0 +1,27 @@
+Main 97ea463f | Synthetic input, no external service
+Tail '\r\nnext' | newlines 2 | correct False | explicit Return 1
+Tail '\r\n\nnext' | newlines 3 | correct False | explicit Return 1
+Tail '\r\n' | newlines 2 | correct False | explicit Return 1
+Tail '\nnext' | newlines 1 | correct True | explicit Return 1
+
+pytest tests/test_gemini_type_newlines.py (focused cases)
+FAILED tests/test_gemini_type_newlines.py::test_line_break_at_type_boundary[\r\n-type]
+7 failed, 6 passed in 1.06s
+
+PR f02919a0 | Same input on this branch
+Tail '\r\nnext' | newlines 1 | correct True | explicit Return 1
+Tail '\r\n\nnext' | newlines 2 | correct True | explicit Return 1
+Tail '\r\n' | newlines 1 | correct True | explicit Return 1
+Tail '\nnext' | newlines 1 | correct True | explicit Return 1
+
+pytest tests/test_gemini_type_newlines.py (focused cases)
+13 passed in 0.47s
+
+Combined with main | Tree 9b67ae1f
+Tail '\r\nnext' | newlines 1 | correct True | explicit Return 1
+Tail '\r\n\nnext' | newlines 2 | correct True | explicit Return 1
+Tail '\r\n' | newlines 1 | correct True | explicit Return 1
+Tail '\nnext' | newlines 1 | correct True | explicit Return 1
+
+pytest tests/test_gemini_type_newlines.py (focused cases)
+13 passed in 0.77s
