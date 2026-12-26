@@ -244,7 +244,7 @@ freefall run --live --text "search for Jev in the browser" \
   --provider openrouter:anthropic/claude-haiku-5.5 --decider openai:gpt-6-luna
 ```
 
-Talk instead of typing:
+Talk instead of typing. For a regular, seekable 16-bit PCM WAV, `--voice-file` checks the last frame and then reads the recording in blocks. Leave the file unchanged during playback. If Freefall detects a change in size or modification time, it stops reading.
 
 ```bash
 freefall run --voice --provider gemini:gemini-3.1-flash-lite           # microphone

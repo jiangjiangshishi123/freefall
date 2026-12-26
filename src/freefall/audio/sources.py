@@ -6,6 +6,7 @@ from __future__ import annotations
 import array
 import asyncio
 import os
+import stat
 import wave
 from pathlib import Path
 from time import monotonic
@@ -14,28 +15,51 @@ from typing import AsyncIterator
 CHUNK_MS = 30
 
 
-def read_wav(path: str | Path) -> tuple[bytes, int]:
-    """Return (mono PCM16LE bytes, sample_rate). Reject incomplete frames before transcription."""
-    with wave.open(str(path), "rb") as w:
-        if w.getsampwidth() != 2:
-            raise ValueError("only 16-bit PCM WAV is supported")
-        rate = w.getframerate()
-        if rate <= 0:
-            raise ValueError("WAV sample rate must be positive")
-        ch = w.getnchannels()
-        frames = w.getnframes()
-        data = w.readframes(frames)
-        if len(data) != frames * ch * 2:
-            raise ValueError("truncated PCM WAV: audio ends before the declared frame count")
-        # getnframes() rounds down. A further read stays inside the WAV data chunk.
-        if w.readframes(1):
-            raise ValueError("truncated PCM WAV: incomplete final frame")
+def _check_header(w: wave.Wave_read) -> None:
+    if w.getsampwidth() != 2:
+        raise ValueError("only 16-bit PCM WAV is supported")
+    if w.getframerate() <= 0:
+        raise ValueError("WAV sample rate must be positive")
+
+
+def _read_frames(w: wave.Wave_read, count: int, *, last: bool = False) -> bytes:
+    data = w.readframes(count)
+    if len(data) != count * w.getnchannels() * 2:
+        raise ValueError("truncated PCM WAV: audio ends before the declared frame count")
+    # getnframes() rounds down. A further read stays inside the WAV data chunk.
+    if last and w.readframes(1):
+        raise ValueError("truncated PCM WAV: incomplete final frame")
+    return data
+
+
+def _check_tail(w: wave.Wave_read) -> None:
+    """Validate the declared end before playback. Seeking alone can succeed past EOF."""
+    frames = w.getnframes()
+    try:
+        if frames:
+            w.setpos(frames - 1)
+        _read_frames(w, min(1, frames), last=True)
+    except RuntimeError as exc:
+        # wave rejects a seek past the enclosing RIFF chunk even before the read.
+        raise ValueError("truncated PCM WAV: data extends past the RIFF boundary") from exc
+    w.rewind()
+
+
+def _mono(data: bytes, ch: int) -> bytes:
     if ch == 1:
-        return data, rate
+        return data
     samples = array.array("h")
     samples.frombytes(data)
     mono = array.array("h", (sum(samples[i : i + ch]) // ch for i in range(0, len(samples), ch)))
-    return mono.tobytes(), rate
+    return mono.tobytes()
+
+
+def read_wav(path: str | Path) -> tuple[bytes, int]:
+    """Return (mono PCM16LE bytes, sample_rate). Reject incomplete frames before transcription."""
+    with wave.open(str(path), "rb") as w:
+        _check_header(w)
+        data = _read_frames(w, w.getnframes(), last=True)
+        return _mono(data, w.getnchannels()), w.getframerate()
 
 
 def write_wav(path: str | Path, pcm: bytes, rate: int) -> None:
@@ -85,21 +109,40 @@ async def wav_chunks(
     # PowerShell can pass ~ through to --voice-file. Keep explicit ./~/ paths literal.
     source = Path(path).expanduser() if str(path).startswith(("~/", "~" + os.sep)) else path
     try:
-        pcm, rate = read_wav(source)
+        with open(source, "rb") as file, wave.open(file, "rb") as w:
+            initial = os.fstat(file.fileno()) if file.seekable() else None
+            _check_header(w)
+            rate, channels, frames = w.getframerate(), w.getnchannels(), w.getnframes()
+            if initial and stat.S_ISREG(initial.st_mode):
+                _check_tail(w)
+                buffered = None
+                if realtime:
+                    await asyncio.sleep(0)  # cancellation can stop here before any mixing
+            else:
+                # Forward-only inputs still need complete validation before replay.
+                buffered = _mono(_read_frames(w, frames, last=True), channels)
+
+            step = max(1, rate * chunk_ms // 1000)  # at least one sample below 34 Hz
+            started = monotonic() if realtime else 0.0
+            for start in range(0, frames, step):
+                end = min(start + step, frames)
+                if buffered is None:
+                    pcm = _mono(_read_frames(w, end - start), channels)
+                else:
+                    pcm = buffered[2 * start : 2 * end]
+                if realtime:
+                    # Include the read, mixing and consumer time in each sample deadline.
+                    await asyncio.sleep(max(0.0, started + end / rate - monotonic()))
+                if buffered is None and initial is not None:
+                    current = os.fstat(file.fileno())
+                    if current.st_size != initial.st_size or current.st_mtime_ns != initial.st_mtime_ns:
+                        raise ValueError("WAV file changed during playback")
+                yield pcm, rate
     except OSError as exc:
         # Keep the user's spelling in errors so a profile name cannot break redirected output.
         if exc.filename == str(source):
             exc.filename = str(path)
         raise
-    # At least one sample: below 34 Hz a 30 ms chunk rounds down to none.
-    step = max(1, rate * chunk_ms // 1000) * 2
-    started = monotonic() if realtime else 0.0
-    for i in range(0, len(pcm), step):
-        if realtime:
-            # Include consumer time and pace the final chunk by its actual sample count.
-            deadline = started + min(i + step, len(pcm)) / (2 * rate)
-            await asyncio.sleep(max(0.0, deadline - monotonic()))
-        yield pcm[i : i + step], rate
 
 
 async def mic_chunks(rate: int = 16000, chunk_ms: int = CHUNK_MS) -> AsyncIterator[tuple[bytes, int]]:
