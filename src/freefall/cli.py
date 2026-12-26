@@ -1382,6 +1382,7 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
         on_intent=on_intent,
         on_final=on_final,
         early=early_enabled(cfg),
+        keep_history=False,
     )
     source = wav_chunks(args.voice_file, realtime=True) if args.voice_file else mic_chunks()
     out(f"voice: {'file ' + args.voice_file if args.voice_file else 'microphone'} -> VAD -> {stt.name}")
@@ -1421,7 +1422,9 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
                 if pipe.stt_failures:
                     # Speech was heard and could not be transcribed: not the
                     # same as silence (public issue #166).
-                    n, reasons = len(pipe.stt_failures), ", ".join(dict.fromkeys(pipe.stt_failures))
+                    n, reasons = pipe.stt_failure_count, ", ".join(pipe.stt_failures)
+                    if pipe.more_failure_reasons:
+                        reasons += ", additional reasons omitted"
                     first.set_exception(
                         TranscriptionFailed(
                             f"{stt.name} could not transcribe {n} utterance{'s' if n > 1 else ''} ({reasons})"

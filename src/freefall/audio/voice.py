@@ -54,6 +54,10 @@ class VoiceDecisionFailed(RuntimeError):
     """The decider could not judge a final transcript and no request was accepted."""
 
 
+MAX_FAILURE_REASONS = 8
+MAX_REASON_CHARS = 64
+
+
 def stt_failure_reason(exc: BaseException) -> str:
     """A short reason for a failed transcription: a status code or the kind of
     failure, never the provider's response text."""
@@ -75,6 +79,11 @@ def stt_failure_reason(exc: BaseException) -> str:
 
 @dataclass
 class VoicePipeline:
+    """Collect all events by default. With keep_history=False, use the callbacks
+    for transcripts. The pipeline then stores only a count and a bounded
+    summary of transcription failures in first-seen order.
+    """
+
     stt: STT
     decider: Decider | None
     partial_every_s: float = 1.0
@@ -83,6 +92,9 @@ class VoicePipeline:
     # Transcribe the final in the VAD's hangover pause (audio/early.py).
     early: bool = False
     events: list[VoiceEvent] = field(default_factory=list)
+    keep_history: bool = field(default=True, kw_only=True)
+    stt_failure_count: int = field(default=0, init=False)
+    more_failure_reasons: bool = field(default=False, init=False)
     # Reasons of the final transcriptions that failed (stt_failure_reason).
     stt_failures: list[str] = field(default_factory=list)
     had_final_decision_failure: bool = field(default=False, init=False)
@@ -112,6 +124,22 @@ class VoicePipeline:
             probability = None
         return probability, (time.perf_counter() - t0) * 1000
 
+    def _failed(self, reason: str, start: float) -> None:
+        self.stt_failure_count += 1
+        if self.keep_history:
+            self.stt_failures.append(reason)
+            self.events.append(VoiceEvent("stt_error", reason, time.monotonic() - start))
+            return
+        # Preserve the total and first-seen order for the end-of-file message.
+        # Even an exception class name from a provider can be arbitrarily long.
+        if len(reason) > MAX_REASON_CHARS:
+            reason = "other transcription error"
+        if reason not in self.stt_failures:
+            if len(self.stt_failures) < MAX_FAILURE_REASONS:
+                self.stt_failures.append(reason)
+            else:
+                self.more_failure_reasons = True
+
     async def _emit(self, cb, text: str) -> None:
         if cb is None:
             return
@@ -140,15 +168,16 @@ class VoicePipeline:
             if not accept_partials:
                 return
             stt_ms = (time.perf_counter() - t0) * 1000
-            ev = VoiceEvent("partial", text, time.monotonic() - start, stt_ms=stt_ms)
-            self.events.append(ev)
+            if self.keep_history:
+                self.events.append(VoiceEvent("partial", text, time.monotonic() - start, stt_ms=stt_ms))
             if self._fired or len(text.split()) < self.min_words_for_intent:
                 return
             p, dms = await self._addressed(text, partial=True)
             if accept_partials and p is not None and p >= self.act_threshold and not self._fired:
                 self._fired = True
                 pending_fired = True
-                self.events.append(VoiceEvent("intent", text, time.monotonic() - start, p, stt_ms, dms))
+                if self.keep_history:
+                    self.events.append(VoiceEvent("intent", text, time.monotonic() - start, p, stt_ms, dms))
                 await self._emit(self.on_intent, text)
 
         async def finish_utterance(pcm: bytes, rate: int) -> None:
@@ -228,9 +257,7 @@ class VoicePipeline:
                 text = await self.stt.transcribe(pcm, rate)
             text = clean_transcript(text)
         except Exception as exc:
-            reason = stt_failure_reason(exc)
-            self.stt_failures.append(reason)
-            self.events.append(VoiceEvent("stt_error", reason, time.monotonic() - start))
+            self._failed(stt_failure_reason(exc), start)
             return
         stt_ms = (time.perf_counter() - t0) * 1000
         if not text:
@@ -242,7 +269,8 @@ class VoicePipeline:
         if p is None:
             self.had_final_decision_failure = True
         kind = "final" if (p is not None and p >= 0.5) else "ignored"
-        self.events.append(VoiceEvent(kind, text, time.monotonic() - start, p, stt_ms, dms))
+        if self.keep_history:
+            self.events.append(VoiceEvent(kind, text, time.monotonic() - start, p, stt_ms, dms))
         if kind == "final":
             if not self._fired:
                 self._fired = True
