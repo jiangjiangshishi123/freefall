@@ -1,0 +1,35 @@
+Main 97ea463f  |  The newest file is empty, the previous one recorded a timeout
+$ python guarded-repro.py  # Synthetic CLI timeout and a newer empty app log
+replay runs exit 0 rows 1 timeout result False private text False
+Directory replay runs/s_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jsonl
+explicit replay exit 0 rows 3 timeout result True private text True
+runs runs exit 2 rows 0 timeout result False private text False
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
+$ python guarded-tests.py tests/test_run_index.py
+27 failed in 1.16s
+
+PR a98a135a  |  Choose a file by its recorded outcomes before opening the transcript
+$ python guarded-repro.py  # Synthetic CLI timeout and a newer empty app log
+replay runs exit 1 rows 0 timeout result False private text False
+Directory The newest log is empty. Use freefall runs to find an earlier log.
+explicit replay exit 0 rows 3 timeout result True private text True
+runs runs exit 0 rows 2 timeout result True private text False
+2023-11-14T22:13:30Z  s_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jsonl  empty
+2023-11-14T22:13:20Z  20261226-110000-abcdef.jsonl  read  task_start=0 timing=0 run_done timeout=1
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
+$ python guarded-tests.py tests/test_run_index.py
+27 passed in 0.60s
+
+After applying task replay, the local queue commands and timing-only logs together
+$ python guarded-cases.py  # Check six synthetic files and CLI compatibility
+2023-11-14T22:13:25Z  s_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.jsonl  empty
+2023-11-14T22:13:24Z  s_dddddddddddddddddddddddddddddddd.jsonl  invalid
+2023-11-14T22:13:23Z  s_cccccccccccccccccccccccccccccccc.jsonl  partial  task_start=1 timing=0 run_done asked=1
+2023-11-14T22:13:22Z  timing-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.jsonl  read  task_start=1 timing=1 run_done no_change=1
+2023-11-14T22:13:21Z  s_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jsonl  read  task_start=2 timing=0 run_done asked=1 done=1
+2023-11-14T22:13:20Z  20261226-110000-abcdef.jsonl  read  task_start=0 timing=0 run_done timeout=1
+Legacy replay, repeated IDs, task index, reduced log, task parser and original bytes preserved
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
+$ pytest test_run_index.py and the existing BOM, partial tail and configuration cases
+46 passed in 1.02s
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0

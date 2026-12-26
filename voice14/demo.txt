@@ -1,0 +1,27 @@
+Replay a temporary file through the CLI WAV source. No microphone or service.
+Take the first 30 ms, then repeat with cancellation queued before that first block.
+The counters measure PCM returned by wave.readframes, excluding headers and OS buffering.
+
+Main 97ea463f | Reads the whole recording before the first block
+10 seconds at 48000 Hz, channels 1
+2880 mono bytes  PCM bytes read=960000 largest read=960000
+cancelled        PCM bytes read=960000 largest read=960000
+10 seconds at 48000 Hz, channels 2
+2880 mono bytes  PCM bytes read=1920000 largest read=1920000
+cancelled        PCM bytes read=1920000 largest read=1920000
+
+Tests for read size, cancellation, damage, late errors and sample deadlines
+E   assert 192000 <= (((1440 + 1) * 2) * 2)
+12 failed, 16 passed in 1.57s
+
+PR bfb8f6b3 | Validate one last frame, then read only the requested blocks
+10 seconds at 48000 Hz, channels 1
+2880 mono bytes  PCM bytes read=2882 largest read=2880
+cancelled        PCM bytes read=2 largest read=2
+10 seconds at 48000 Hz, channels 2
+2880 mono bytes  PCM bytes read=5764 largest read=5760
+cancelled        PCM bytes read=4 largest read=4
+
+Tests for read size, cancellation, damage, late errors and sample deadlines
+28 passed in 0.93s
+Full playback reads all samples plus one last frame for validation.
