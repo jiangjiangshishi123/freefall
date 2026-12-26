@@ -15,6 +15,18 @@ make appimage-linux     # Linux x86_64 only: AppImage with the bundled brain (th
 make build-clients      # release binaries
 ```
 
+A connection check without a task tests the connection only. If the brain
+reports a missing planner key, the Windows and Linux clients explain where
+to set it and suggest a simulated `scroll down` preview that needs no
+planner. A brain reporting `fake:demo` gets a separate scripted example.
+The check never runs the example. A successful connection does not prove
+the planner is available.
+
+To try an example, keep a brain running separately and use the same
+`--brain` setting as in the check. `--fake` simulates the desktop and the
+configured checker still applies. The Windows Start menu's `--fake`
+connection probe keeps its existing single-purpose output.
+
 The Windows client's real backends, its fixture app, end-to-end test and MSI
 packaging: `windows/README.md`.
 

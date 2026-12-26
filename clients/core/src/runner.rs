@@ -309,6 +309,17 @@ pub fn run_with_output(
     // binaries give such a run the fake backends, so no screen backend (on
     // Wayland, the screen-share dialog) is even opened.
     let Some(text) = &a.text else {
+        if let Some((reason, example)) = connection_preview(
+            c.cfg.platform.as_deref(),
+            created.missing_key_env.is_some(),
+            created.provider.as_deref(),
+        ) {
+            output(reason.into());
+            output(format!(
+                "With the brain running separately, keep your --brain setting and try a simulated desktop with \
+                 --fake --mode dry-run --text \"{example}\""
+            ));
+        }
         output(NO_SCREEN_SENT.into());
         return Ok(());
     };
@@ -389,6 +400,32 @@ fn result_line(r: &crate::protocol::CommandResult) -> String {
 
 /// How long one keepalive read waits while the consent question is open.
 const KEEP_ALIVE_READ: Duration = Duration::from_millis(100);
+
+/// A connection check tests no model. Offer only examples that fit what
+/// the brain reports. Never put a value supplied by a peer in shell text.
+fn connection_preview(
+    platform: Option<&str>,
+    missing_key: bool,
+    provider: Option<&str>,
+) -> Option<(&'static str, &'static str)> {
+    match (platform?, missing_key, provider) {
+        ("linux", true, _) => Some((
+            "The brain reports a missing planner key. Set it in the terminal that starts the brain and restart it. \
+             The instant example below needs no planner.",
+            "scroll down",
+        )),
+        ("windows", true, _) => Some((
+            "The brain reports a missing planner key. Set it in your user environment variables and restart the brain. \
+             The instant example below needs no planner.",
+            "scroll down",
+        )),
+        ("linux" | "windows", false, Some("fake:demo")) => Some((
+            "The brain reports the scripted Demo planner. It plays a fixed example.",
+            "show me a dry run",
+        )),
+        _ => None,
+    }
+}
 
 /// How to set the model key the brain is missing. Only a plain variable name
 /// is printed; anything else the brain reports becomes a generic name.
@@ -1058,6 +1095,47 @@ mod tests {
         // A reported name that is not a plain variable name is never printed.
         assert!(!missing_key_fix("A B; rm", Some("linux")).contains("rm"));
         assert!(missing_key_fix("", Some("windows")).contains("the model API key"));
+    }
+
+    #[test]
+    fn connection_guidance_is_fixed_and_preserves_the_windows_launcher_probe() {
+        for platform in ["linux", "windows"] {
+            for provider in [
+                None,
+                Some("ollama:custom"),
+                Some("fake:demo-extra"),
+                Some("openai-compatible:private"),
+            ] {
+                assert_eq!(connection_preview(Some(platform), false, provider), None);
+            }
+            let (missing, sample) = connection_preview(Some(platform), true, Some("fake:demo")).unwrap();
+            assert!(missing.contains("missing planner key"));
+            assert_eq!(sample, "scroll down");
+            let mut created = anthropic_brain();
+            created["missing_key_env"] = "private-marker $HOME".into();
+            created["provider"] = "openai-compatible:private-model".into();
+            let (url, brain) = stub_brain(created);
+            let a = parse_args(&s(&["--brain", &url])).unwrap();
+            let client = format!("freefall-{platform}/0.3");
+            let (hooks, asked) = real_hooks(&consent_file(&format!("check-{platform}")), &[]);
+            let out = run_with(&client, &a, fakes::backends(None).0, hooks).unwrap();
+            let received = brain.join().unwrap();
+            assert!(asked.borrow().is_empty());
+            assert_eq!(received.frames, 0);
+            assert_eq!(received.kinds, [crate::protocol::ev::SESSION_CREATE]);
+            assert_eq!(out.iter().filter(|l| l.as_str() == missing).count(), 1);
+            for line in out
+                .iter()
+                .filter(|l| l.contains("planner key") || l.contains("--mode dry-run"))
+            {
+                assert!(!line.contains("private-") && !line.contains("$HOME") && !line.contains("://"));
+            }
+        }
+        let (url, brain) = stub_brain(anthropic_brain());
+        let a = parse_args(&s(&["--brain", &url, "--fake"])).unwrap();
+        let out = run("freefall-windows/0.3", &a, fakes::backends(None).0).unwrap();
+        assert!(out.is_empty());
+        assert_eq!(brain.join().unwrap().frames, 0);
     }
 
     #[test]

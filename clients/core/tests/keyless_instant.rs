@@ -134,3 +134,57 @@ fn a_keyless_planner_request_still_ends_with_the_brains_key_error() {
     let err = result.unwrap_err();
     assert!(err.contains("OPENROUTER_API_KEY"), "{err} {lines:?}");
 }
+
+// The no-request check must never try the example itself. Run exactly the
+// suggested text in a separate, explicit request against the same brain.
+fn check_then_preview(provider: &str, fixture: &str, why: &str, expected: &str) {
+    let Some((_b, url)) = brain(provider, fixture) else {
+        return;
+    };
+    for client in ["freefall-linux/0.3", "freefall-windows/0.3"] {
+        let check = runner::parse_args(&["--brain", &url].map(String::from)).unwrap();
+        let (backends, handle) = fakes::backends(None);
+        let lines = runner::run(client, &check, backends).unwrap();
+        assert_eq!(*handle.grabs.borrow(), 0);
+        assert!(handle.posted.borrow().is_empty());
+        assert_eq!(lines.last().map(String::as_str), Some(runner::NO_SCREEN_SENT));
+        assert!(lines.iter().any(|line| line.contains(why)), "{client}: {lines:?}");
+        let examples: Vec<_> = lines
+            .iter()
+            .filter_map(|line| line.split_once("--fake --mode dry-run --text \""))
+            .filter_map(|(_, text)| text.strip_suffix('"'))
+            .collect();
+        assert_eq!(examples, [expected]);
+        let task = runner::parse_args(
+            &["--brain", &url, "--fake", "--mode", "dry-run", "--text", examples[0]].map(String::from),
+        )
+        .unwrap();
+        let (backends, handle) = fakes::backends(None);
+        let out = runner::run(client, &task, backends).unwrap();
+        assert!(*handle.grabs.borrow() > 0);
+        assert!(handle.posted.borrow().is_empty());
+        assert!(
+            out.iter().any(|l| l.starts_with("c_") && l.contains("ok=true")),
+            "{out:?}"
+        );
+        assert!(!out.iter().any(|l| l.contains("--fake --mode dry-run --text")));
+        if provider == "fake:demo" {
+            assert!(out.iter().any(|l| l.starts_with("say: This is a dry run.")));
+        }
+    }
+}
+
+#[test]
+fn a_connection_check_reports_a_missing_planner_key_and_offers_an_instant_command() {
+    check_then_preview("openai:fixture", "preview-key", "missing planner key", "scroll down");
+}
+
+#[test]
+fn a_connection_check_distinguishes_the_scripted_demo_from_a_live_planner() {
+    check_then_preview(
+        "fake:demo",
+        "preview-demo",
+        "scripted Demo planner",
+        "show me a dry run",
+    );
+}
