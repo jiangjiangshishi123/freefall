@@ -593,6 +593,8 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 ## FAQ
 
+**What happens if a speech model download stalls?** If reading a file times out partway through, Freefall can request just the remaining bytes once per installation when the server supports byte ranges and identifies the same file version. The complete file still has to match the catalog size and SHA-256. Cancelling discards the partial file. A later install can reuse files that already passed verification.
+
 **Do I need an API key?** Not to try it: the Demo model is scripted and runs offline, and a local model through Ollama needs no key. For real work, one OpenRouter key gives you most models; OpenAI, Anthropic and Gemini keys work directly.
 
 **Where do my keys go?** The app keeps them in your login Keychain and passes the ones the brain needs (your model's key, the Live model's key, and OpenAI's for voice) to the brain it starts, as environment variables of that one process. A brain you start yourself, and the command line, read your environment instead. Keys are never written to files or logs, and provider errors that echo a key back are scrubbed before they are shown or logged.

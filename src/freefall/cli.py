@@ -2246,7 +2246,8 @@ def cmd_speech_model(args):
         nonlocal shown
         if int(p * 100) > shown:
             shown = int(p * 100)
-            print(f"progress {p:.2f}", flush=True)
+            # Printing a rounded 0.999 would announce completion before the final hash check.
+            print(f"progress {shown / 100:.2f}", flush=True)
 
     try:
         if not local_speech.python_supported():

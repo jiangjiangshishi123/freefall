@@ -26,7 +26,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Iterable
+from typing import TYPE_CHECKING, Callable, Iterable, Iterator
 
 if TYPE_CHECKING:
     import httpx
@@ -297,6 +297,7 @@ def install(
     """Copy or download the model. A file appears under its name only after
     its hash matched, so a stopped download never looks installed."""
     import httpx  # only a download needs it; the brain imports this module at start
+    from contextlib import closing
 
     model = MODELS[spec]
     folder = model_dir(spec)
@@ -328,6 +329,57 @@ def install(
                 ) from exc
         return client
 
+    resumed_url: str | None = None  # at most one extra request per installation
+
+    def download(url: str, response: httpx.Response, size: int) -> Iterator[bytes]:
+        """Continue a stalled, versioned transfer once, using only bytes passed to the installer."""
+        import re
+
+        nonlocal resumed_url
+        written = 0
+        try:
+            for chunk in response.iter_bytes(CHUNK):
+                written += len(chunk)
+                yield chunk
+            return
+        except httpx.ReadTimeout:
+            headers = response.headers
+            etag = headers.get("etag", "")
+            if (
+                resumed_url is not None
+                or response.status_code != 200
+                or not 0 < written < size
+                or headers.get("accept-ranges", "").lower() != "bytes"
+                or headers.get("content-length") != str(size)
+                or headers.get("content-encoding", "identity").lower() != "identity"
+                or "content-range" in headers
+                or not re.fullmatch(r'"[!#-~]+"', etag)  # one strong, quoted entity tag
+            ):
+                raise
+
+        resumed_url = url
+        response.close()
+        # Use the original pinned URL again. The final CDN URL may be temporary.
+        request = {"Range": f"bytes={written}-", "If-Range": etag, "Accept-Encoding": "identity"}
+        with connect().stream("GET", url, headers=request) as rest:
+            rest.raise_for_status()
+            if (
+                rest.status_code != 206
+                or rest.headers.get("etag") != etag
+                or rest.headers.get("content-range") != f"bytes {written}-{size - 1}/{size}"
+                or rest.headers.get("content-length") != str(size - written)
+                or rest.headers.get("content-encoding", "identity").lower() != "identity"
+            ):
+                raise LocalSpeechError("The download could not resume at the expected position. Try again.")
+            # Do not retry a second interruption. The caller still checks the entire file.
+            for chunk in rest.iter_bytes(CHUNK):
+                written += len(chunk)
+                if written > size:
+                    raise LocalSpeechError("The resumed download was larger than expected. Try again.")
+                yield chunk
+            if written != size:
+                raise LocalSpeechError("The resumed download ended early. Try again.")
+
     if copies is not None:
         copies = tuple(copies)  # read for every file, so a one-shot iterator must not run out
     try:
@@ -335,7 +387,9 @@ def install(
             target = folder / name
 
             # The helper runs within this iteration with these file values.
-            def save(chunks: Iterable[bytes], target=target, size=size, sha=sha, done=done) -> bool:
+            def save(
+                chunks: Iterable[bytes], *, downloading=False, target=target, size=size, sha=sha, done=done
+            ) -> bool:
                 digest, got = hashlib.sha256(), 0
                 fd, temp_path = tempfile.mkstemp(prefix=f"{target.name}.", suffix=".part", dir=folder)
                 part = Path(temp_path)
@@ -347,9 +401,13 @@ def install(
                                 return False
                             f.write(chunk)
                             digest.update(chunk)
-                            progress(min(1.0, (done + got) / total))
-                    if digest.hexdigest() != sha:
+                            # A local copy can have the right size but fail verification.
+                            # Don't count it towards a transfer that still needs to happen.
+                            if downloading and got < size:
+                                progress((done + got) / total)
+                    if got != size or digest.hexdigest() != sha:
                         return False
+                    progress((done + got) / total)
                     part.replace(target)
                     return True
                 finally:
@@ -366,15 +424,17 @@ def install(
             try:
                 ok = any(p.is_file() and p.stat().st_size == size and save(read(p)) for p in sources)
                 for revision in () if ok else revisions:
-                    with connect().stream(
-                        "GET", f"https://huggingface.co/{model.repo}/resolve/{revision}/{remote}"
-                    ) as resp:
+                    url = f"https://huggingface.co/{model.repo}/resolve/{revision}/{remote}"
+                    with connect().stream("GET", url) as resp:
                         if resp.status_code == 404:
                             gone += 1
                             continue
                         resp.raise_for_status()
-                        if ok := save(resp.iter_bytes(CHUNK)):
-                            break
+                        with closing(download(url, resp, size)) as chunks:
+                            if ok := save(chunks, downloading=True):
+                                break
+                        if resumed_url == url:
+                            raise LocalSpeechError("The resumed file did not pass verification. Try again.")
             except httpx.HTTPError as exc:
                 raise LocalSpeechError(
                     f"Download failed ({type(exc).__name__}). Check your connection and try again."
