@@ -19,6 +19,7 @@ means the service detects it.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import ipaddress
@@ -393,10 +394,56 @@ def pcm_seconds(pcm: bytes, rate: int) -> float:
     return len(pcm) / (2 * rate) if rate > 0 else 0.0
 
 
+def _deepseek_resampled_wav(pcm: bytes, rate: int) -> bytes:
+    """Fit a recording of at most 120 s into a 16 kHz WAV, at most 3,840,044 bytes."""
+    from array import array
+    from functools import cache
+    from operator import mul
+
+    from .sources import resample
+
+    if rate < LOCAL_RATE:
+        return pcm_to_wav(resample(pcm, rate, LOCAL_RATE), LOCAL_RATE)
+
+    # Simply picking every sixth sample from a 96 kHz recording can turn
+    # a 15 kHz tone into a 1 kHz tone. Low-pass while downsampling with a
+    # three-lobe Lanczos kernel. Bound the work even for extreme input rates.
+    radius = min(64, math.ceil(3 * rate / LOCAL_RATE))
+    padding = array("h", [0]) * radius
+    samples = padding[:]
+    samples.frombytes(pcm)
+    samples.extend(padding)
+
+    # Round only the filter delay to 1/256 of an input sample. Even rates
+    # coprime with 16 kHz then need at most 257 sets of coefficients.
+    phases = 256
+
+    @cache
+    def weights(phase: int) -> list[float]:
+        taps = []
+        for k in range(-radius, radius + 1):
+            x = math.pi * (k - phase / phases) * LOCAL_RATE / rate
+            value = math.sin(x) / x * math.sin(x / 3) / (x / 3) if x else 1.0
+            taps.append(value if abs(x) < 3 * math.pi else 0.0)
+        total = sum(taps)
+        return [t / total for t in taps]
+
+    out = array("h")
+    for i in range(len(pcm) // 2 * LOCAL_RATE // rate):
+        pos, remainder = divmod(i * rate, LOCAL_RATE)
+        phase = round(remainder * phases / LOCAL_RATE)
+        value = round(sum(map(mul, samples[pos : pos + 2 * radius + 1], weights(phase))))
+        out.append(max(-32768, min(32767, value)))
+    return pcm_to_wav(out.tobytes(), LOCAL_RATE)
+
+
 class DeepSeekTranscription:
     """The endpoint has no model field and detects the language itself."""
 
-    MAX_SECONDS = 120.0  # DeepSeek's per-request audio cap
+    # https://api-docs.deepseek.com/guides/asr/
+    MAX_SECONDS = 120.0
+    WAV_RATES = (8000, 16000, 22050, 24000, 32000, 44100, 48000)
+    MAX_PCM_BYTES = 8 * 1024**2 - 44  # pcm_to_wav writes a 44-byte PCM header
 
     def __init__(self, api_key: str | None, base_url: str):
         self.name = "deepseek:asr"
@@ -411,15 +458,24 @@ class DeepSeekTranscription:
     async def transcribe(self, pcm: bytes, rate: int) -> str:
         if self.key_missing:
             raise MissingSTTKey(self.name)
+        if rate <= 0 or not pcm or len(pcm) % 2:
+            raise ValueError("expected whole PCM16 samples and a positive sample rate")
         # Checked before upload: a longer recording would only come back as an
         # error after leaving the Mac. (Push to talk can run past 2 minutes.)
         if (seconds := pcm_seconds(pcm, rate)) > self.MAX_SECONDS:
             raise AudioTooLong("DeepSeek", seconds, self.MAX_SECONDS)
         t0 = time.perf_counter()
+        if rate in self.WAV_RATES and len(pcm) <= self.MAX_PCM_BYTES:
+            wav = pcm_to_wav(pcm, rate)
+        else:
+            if len(pcm) // 2 * LOCAL_RATE < rate:
+                raise ValueError("recording is shorter than one output sample")
+            # Cancellation during conversion ends the request before opening HTTP.
+            wav = await asyncio.to_thread(_deepseek_resampled_wav, pcm, rate)
         resp = await client(self.base_url).post(
             f"{self.base_url}/v1/tools/asr",
             headers={"authorization": f"Bearer {self._key}"},
-            files={"file": ("audio.wav", pcm_to_wav(pcm, rate), "audio/wav")},
+            files={"file": ("audio.wav", wav, "audio/wav")},
             timeout=httpx.Timeout(30.0),
         )
         self.last_ms = (time.perf_counter() - t0) * 1000
