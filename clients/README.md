@@ -31,6 +31,17 @@ Try a client against a local brain, with the fakes:
 cargo run --manifest-path clients/Cargo.toml -p freefall-linux -- --fake --text "show me a dry run"
 ```
 
+For several tasks, pass one numbered or bulleted list as a single
+`--text` value, one item per line. For example, in Bash with the demo brain:
+
+```bash
+freefall-linux --fake --text $'1. Show a dry run\n2. Show another dry run'
+```
+
+Both clients wait for the whole list and print how many tasks stopped.
+`--seconds` covers the whole request. A stopped task makes the run fail
+even if the brain runs later items after `keep going if one fails`.
+
 Modes: dry-run (the default), background (needs `--private`: it acts only on
 the bound app), guide (explain, point and draw; the client refuses every
 acting command itself) and drive (needs the app's consent flow, so the

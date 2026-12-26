@@ -14,6 +14,7 @@
 //! captured or touched. Without `--fake` the OS backends are used once they
 //! exist. A headless client denies every confirmation.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use crate::backend::Backends;
@@ -422,6 +423,11 @@ fn wait_for_task<T: Transport>(
     mut elapsed: impl FnMut() -> Duration,
 ) -> Result<(), String> {
     let mut last_frame = Duration::ZERO;
+    // The brain announces the user's whole list (active, queued, ...) before
+    // the first task ends. Only it knows which requests split into a list.
+    // Model-added tasks can stay queued indefinitely. Never wait for those.
+    let mut pending = HashSet::new();
+    let (mut stopped, mut finished) = (0, 0);
     loop {
         let remaining = budget.saturating_sub(elapsed());
         if remaining.is_zero() {
@@ -436,9 +442,29 @@ fn wait_for_task<T: Transport>(
             return Ok(()); // Esc twice while a batch ran
         }
         match event {
-            Some(BrainEvent::TaskUpdated(t)) => match t.state.as_str() {
-                "done" => return Ok(()),
-                "stopped" => return Err("task stopped".into()),
+            Some(BrainEvent::TaskUpdated(t)) => match (t.origin.as_deref(), t.state.as_str()) {
+                (Some("user"), "active" | "queued") => {
+                    pending.insert(t.task_id);
+                }
+                // Older brains omit origin and send one task. A new note
+                // can repeat an already finished task while another runs.
+                (None | Some("user"), "done" | "stopped") if pending.is_empty() || pending.remove(&t.task_id) => {
+                    finished += 1;
+                    if t.state == "stopped" {
+                        stopped += 1;
+                    }
+                    if pending.is_empty() {
+                        // "done" can be a question. Leave the reason to the brain.
+                        if finished > 1 {
+                            c.log.push(format!("task list: {finished} tasks, {stopped} stopped"));
+                        }
+                        return if stopped == 0 {
+                            Ok(())
+                        } else {
+                            Err("task stopped".into())
+                        };
+                    }
+                }
                 _ => {}
             },
             // The brain refused the request before any task existed: no task
@@ -1062,6 +1088,56 @@ mod tests {
             let mut clock = [0, 0, 0, 0].into_iter().map(Duration::from_secs);
             let outcome = wait_for_task(&mut c, budget, || clock.next().unwrap_or(budget));
             assert_eq!(outcome, Err(message.to_string()), "{client} {code}");
+        }
+    }
+
+    #[test]
+    fn task_lists_wait_for_user_tasks_only_and_report_partial_failure() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::mem_pair;
+        use serde_json::json;
+
+        let run = |updates: &[(&str, &str, &str)], budget_ms| {
+            let (transport, mut brain) = mem_pair();
+            let mut c = Client::new(ClientConfig::new("test"), transport, fakes::backends(None).0);
+            for (i, (id, state, origin)) in updates.iter().enumerate() {
+                let task = json!({"task_id": id, "state": state, "title": "same title", "origin": origin});
+                brain
+                    .send_text(encode(ev::TASK_UPDATED, Some("s_1"), 1.0, i as u64 + 1, &task))
+                    .unwrap();
+            }
+            drop(brain);
+            let mut clock = (0..).map(Duration::from_millis);
+            let outcome = wait_for_task(&mut c, Duration::from_millis(budget_ms), || clock.next().unwrap());
+            (outcome, c.log.clone())
+        };
+
+        let list = |first, second| {
+            [
+                ("a", "active", "user"),
+                ("b", "queued", "user"),
+                ("a", first, "user"),
+                ("later", "queued", "model"),
+                ("other", "stopped", "model"),
+                ("a", first, "user"), // another note on a
+                ("b", "active", "user"),
+                ("b", second, "user"),
+            ]
+        };
+        let success = list("done", "done");
+        // No answer for b yet: neither the connection closing nor the shared
+        // deadline passing after a is a successful run.
+        assert_eq!(run(&success[..3], 100).0, Err("brain closed the session".into()));
+        assert_eq!(run(&success, 5).0, Err(TASK_TIMEOUT.into()));
+        assert_eq!(
+            run(&success, 100),
+            (Ok(()), vec!["task list: 2 tasks, 0 stopped".into()])
+        );
+        // "keep going if one fails": b still runs, but cannot erase a's failure.
+        for partial in [list("stopped", "done"), list("done", "stopped")] {
+            let (outcome, log) = run(&partial, 100);
+            assert_eq!(outcome, Err("task stopped".into()));
+            assert_eq!(log, ["task list: 2 tasks, 1 stopped"]);
         }
     }
 

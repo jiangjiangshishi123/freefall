@@ -48,11 +48,11 @@ fn repo() -> PathBuf {
 }
 
 fn brain() -> Option<FakeBrain> {
-    brain_with_token(None)
+    start_brain(None, None)
 }
 
-/// The fake brain, started with `token` as its owner token (as a launcher does).
-fn brain_with_token(token: Option<&str>) -> Option<FakeBrain> {
+/// Optional launcher token and a script fixture in place of the demo.
+fn start_brain(token: Option<&str>, script: Option<&str>) -> Option<FakeBrain> {
     let Ok(python) = std::env::var("FREEFALL_PYTHON") else {
         eprintln!("skipped: set FREEFALL_PYTHON to a Python with the brain installed");
         return None;
@@ -60,8 +60,16 @@ fn brain_with_token(token: Option<&str>) -> Option<FakeBrain> {
     let root = repo();
     let data = root.join(".scratch/fake-brain");
     std::fs::create_dir_all(&data).unwrap();
-    let mut child = Command::new(python)
-        .arg(root.join("clients/scripts/fake_brain.py"))
+    let mut cmd = Command::new(python);
+    cmd.arg(root.join("clients/scripts/fake_brain.py"))
+        .env_remove("FREEFALL_FAKE_SCRIPT_FILE");
+    if let Some(file) = script {
+        cmd.args(["--provider", "fake:scripted"]).env(
+            "FREEFALL_FAKE_SCRIPT_FILE",
+            root.join("clients/core/fixtures").join(file),
+        );
+    }
+    let mut child = cmd
         .arg("--data-dir")
         .arg(&data)
         .current_dir(&root)
@@ -242,6 +250,46 @@ fn the_binaries_runner_finishes_the_demo() {
 }
 
 #[test]
+fn the_runner_waits_for_every_task_in_one_text_request() {
+    let Some(b) = brain() else { return };
+    let text = "1. show a dry run\n2. show a dry run again\n3. show a final dry run";
+    let args = ["--fake", "--brain", &b.url, "--text", text].map(String::from);
+    let a = freefall_client_core::runner::parse_args(&args).unwrap();
+    let replies = ["freefall-linux/0.2", "freefall-windows/0.2"].map(|client| {
+        let (backends, h) = fakes::backends(None);
+        let out = freefall_client_core::runner::run(client, &a, backends).unwrap();
+        assert!(h.posted.borrow().is_empty(), "dry-run posts nothing");
+        out.iter().filter(|line| line.starts_with("say: ")).count()
+    });
+    assert_eq!(replies, [3, 3], "one demo reply per task on Linux and Windows");
+}
+
+#[test]
+fn the_runner_reports_a_question_and_the_rest_of_the_list_stopping() {
+    use freefall_client_core::runner::{RunHooks, parse_args, run_with_output};
+
+    let Some(b) = start_brain(None, Some("question.txt")) else {
+        return;
+    };
+    let text = "1. set a reminder\n2. open Notes\n3. open Calendar\nkeep going if one fails";
+    let args = ["--fake", "--brain", &b.url, "--text", text].map(String::from);
+    let a = parse_args(&args).unwrap();
+    let (backends, h) = fakes::backends(None);
+    let mut out = Vec::new();
+    let result = run_with_output("freefall-linux/0.2", &a, backends, RunHooks::fake(), |line| {
+        out.push(line)
+    });
+    assert_eq!(result, Err("task stopped".into()), "{out:?}");
+    assert_eq!(out.iter().filter(|line| line.starts_with("say: ")).count(), 1);
+    assert!(out.iter().any(|line| line.contains("asked you a question")), "{out:?}");
+    assert!(
+        out.iter().any(|line| line == "log: task list: 3 tasks, 2 stopped"),
+        "{out:?}"
+    );
+    assert!(h.posted.borrow().is_empty());
+}
+
+#[test]
 fn the_runner_stops_on_escape_twice_from_the_monitor() {
     let Some(b) = brain() else { return };
     let args: Vec<String> = [
@@ -329,7 +377,7 @@ fn the_brain_this_launch_started_proves_its_owner_token_before_any_frame() {
     use freefall_client_core::runner::{RunHooks, parse_args, run_with_output};
 
     let token = owner::random_hex().unwrap();
-    let Some(b) = brain_with_token(Some(&token)) else {
+    let Some(b) = start_brain(Some(&token), None) else {
         return;
     };
     let addr = freefall_client_core::transport::loopback_addr(&b.url).unwrap();
