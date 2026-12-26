@@ -1,0 +1,19 @@
+Live | scripted confirmation, simulated action and a read-only screen question
+Both cases decline the new action at 10.0. No UI events are posted.
+
+Main 97ea463f + just the two parameterized cases
+$ pytest tests/test_live.py -k denied_act_does_not_reset_the_screen_check_wait
+E   AssertionError: Expected mock to not have been awaited. Awaited 1 times.
+assert not ready(Mock(t=7.1)) and ready(Mock(t=7.2))
+2 failed, 91 deselected in 1.66s
+
+PR 2536 4c51b1bd | original head
+$ pytest tests/test_live.py -k denied_act_does_not_reset_the_screen_check_wait
+2 passed, 72 deselected in 0.97s
+
+After merging into main in isolation | 7b7952d0
+$ pytest tests/test_live.py -k denied_act_does_not_reset_the_screen_check_wait
+2 passed, 91 deselected in 1.23s
+
+Without an earlier input the check skips the wait.
+For an earlier input at 7.0 the predicate rejects 7.1 and accepts 7.2.

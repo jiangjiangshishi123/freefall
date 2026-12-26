@@ -1,0 +1,25 @@
+Main 97ea463f | identical six-case test added only to an exported copy
+$ pytest tests/test_voice_exit_handles.py
+E   assert (False, False) == (True, True)
+5 failed, 1 passed in 4.32s
+
+PR 2046   2ea724bf | tests alone keep the original runtime
+$ pytest tests/test_voice_exit_handles.py
+E   assert (False, False) == (True, True)
+5 failed, 1 passed in 4.05s
+
+Main with the test PR | f0b35d51
+$ pytest tests/test_voice_exit_handles.py
+E   assert (False, False) == (True, True)
+5 failed, 1 passed in 4.90s
+
+PR 2008 + PR 2046 | 90288543 | on their earlier base
+$ pytest tests/test_voice_exit_handles.py
+6 passed in 2.74s
+
+PR 3219 + PR 2046 | 01162142 | includes current main 97ea463f
+$ pytest tests/test_voice_exit_handles.py
+6 passed in 3.47s
+
+At return: (log closed, SQLite closed). The completed run passes on every revision.
+One fixture per early exit. No microphone, real screen or external model.
