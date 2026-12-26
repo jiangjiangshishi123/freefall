@@ -171,6 +171,8 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         without the app). Poll freefall_task_status with task_id. Drive needs explicit app consent.
         A task list: `text` with one numbered or bulleted line per task (two or more) runs them
         one after another, each checked and confirmed on its own; `list` holds every task_id.
+        A flat Markdown checklist runs only unchecked items. If all items are checked,
+        this returns an error without starting a task.
         A failed task stops the list unless a line says "keep going if one fails"; the tasks
         that did not start end "stopped" with a note. While a task runs this refuses as busy."""
         return await bridge.call("run_task", text=text, mode=mode, provider=provider, decider=decider)

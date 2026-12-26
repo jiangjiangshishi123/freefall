@@ -253,6 +253,23 @@ freefall run --voice-file hola.wav --stt whisper-local --stt-language es   # voi
 freefall replay runs/                                                  # timing table of the last run
 ```
 
+### Continue a Markdown checklist
+
+Paste a flat checklist into the app, one `freefall run --text` argument, or `freefall_run_task`.
+
+```text
+Tasks:
+- [x] Read the introduction
+- [ ] Summarize the open document
+- [ ] Count the headings
+```
+
+Only the two unchecked items become tasks, in order. Repeated items stay separate and each task
+keeps its own checks and confirmations. Use `-` or `*` and a checkbox on every row, up to 20 rows.
+Both `[x]` and `[X]` mean complete. An entirely checked list starts nothing. A list mixing checked
+rows with ordinary bullets asks you to mark every row. If the checklist is content for a note or
+email, introduce it with an instruction such as `Make a note with:`.
+
 ### Voice that stays on your Mac
 
 `--stt whisper-local` (in the app: Settings > Voice > "Voice stays on this Mac") turns speech into text on a Whisper server on this Mac. Freefall sends the audio only to a literal loopback address (127.0.0.1 or ::1), never follows a redirect, ignores proxy settings for this call and sends no key. Live mode is refused while it is on, because Live streams the microphone to its model. The text of your request still goes to the model you picked. No model is bundled; install the server once (tested with whisper.cpp v1.9.5, commit `d1be6fde11ac6e0407606b4e42fe72d34add8037`):

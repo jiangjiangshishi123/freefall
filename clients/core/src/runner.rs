@@ -139,9 +139,10 @@ pub const FAKE_TARGET: TargetBinding = TargetBinding {
 };
 const TASK_TIMEOUT: &str = "timed out before the task ended";
 /// Brain errors that refuse the request itself: the model has no key, a
-/// scripted demo model was asked to act outside dry-run, or the model spec
-/// can never work (a vendor with no model, public #2487).
-const REFUSED_REQUEST: [&str; 3] = ["missing_key", "dry_run_only", "bad_config"];
+/// scripted demo model was asked to act outside dry-run, the model spec
+/// can never work (public #2487), or the checklist cannot start any task.
+/// A later `task_list` error still leaves task updates to receive.
+const REFUSED_REQUEST: [&str; 4] = ["missing_key", "dry_run_only", "bad_config", "invalid_task_list"];
 /// What a run without `--text` prints: it captured nothing.
 pub const NO_SCREEN_SENT: &str = "connected, no screen sent (no --text: connection check only)";
 /// Printed for a brain this launch did not start: it holds no token we
@@ -1117,6 +1118,16 @@ mod tests {
                 "freefall-windows/0.2",
                 "bad_config",
                 "provider spec 'gemini' needs a model, e.g. gemini:<model>",
+            ),
+            (
+                "freefall-windows/0.2",
+                "invalid_task_list",
+                "Every checklist item is already checked. Nothing was started.",
+            ),
+            (
+                "freefall-linux/0.2",
+                "invalid_task_list",
+                "Every checklist item is already checked. Nothing was started.",
             ),
         ];
         for (client, code, message) in cases {

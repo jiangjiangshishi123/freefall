@@ -1096,7 +1096,11 @@ class Session:
                     self.request_pointer = _point(d.get("pointer"))
                     # Typed by the user, unless it is a History replay: a replayed
                     # title may be model text, so it never becomes a user task.
-                    await self.start(d["text"], user=not replay)
+                    try:
+                        await self.start(d["text"], user=not replay)
+                    except queue.ChecklistError as exc:
+                        # No task was created, so there will be no terminal update.
+                        await self.emit("error", code="invalid_task_list", message=str(exc))
             case "client.state":
                 held = d.get("held", [])
                 if not isinstance(held, list) or not all(isinstance(k, str) for k in held):
@@ -2329,6 +2333,10 @@ class Session:
     async def call(self, op, **args):
         if self.local and op == "run_task":
             self.validate_mode(args.get("mode") or self.mode)
+            # An empty or malformed checklist should fail before the
+            # first local MCP task can open a desktop backend.
+            if isinstance(text := args.get("text"), str):
+                queue.split(text)
         if self.local and op in ("observe", "run_task", "act", "decide") and not self.capture:
             from ..capture.backends import make_backend
             from ..capture.capturer import Capturer

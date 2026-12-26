@@ -1168,7 +1168,6 @@ async def _run_async(args, cfg: Config) -> int:
 
     texts = _task_texts(args)
     task_text = texts[0] if len(texts) == 1 else "\n".join(texts)
-    listed = queue.from_texts(texts)
     voice_task = None
     try:
         if args.voice or args.voice_file:
@@ -1195,6 +1194,8 @@ async def _run_async(args, cfg: Config) -> int:
                 return 1
             voice_task = brain._voice_task  # type: ignore[attr-defined]
             listed = queue.TaskList([task_text])  # a spoken request is one task (its follow-ups go to this brain)
+        else:
+            listed = args.task_list  # parsed once, before confirmation or capture
         if not task_text:
             out("nothing to do: pass --text or --voice/--voice-file")
             return 2
@@ -1470,14 +1471,21 @@ def cmd_run(args) -> int:
             print("Windows live input requires the Esc and user-input hooks. Remove --no-tap.")
             return 2
     # Before the live confirmation and before capture starts.
-    if not (args.voice or args.voice_file or _task_texts(args)):
+    texts = _task_texts(args)
+    if not (args.voice or args.voice_file or texts):
         print("nothing to do: pass --text or --voice/--voice-file")
         return 2
-    from .tasks.queue import MAX_ITEMS
+    from .tasks import queue
 
-    if len(_task_texts(args)) > MAX_ITEMS:
-        print(f"a task list has at most {MAX_ITEMS} tasks; nothing was run")
+    if len(texts) > queue.MAX_ITEMS:
+        print(f"a task list has at most {queue.MAX_ITEMS} tasks; nothing was run")
         return 2
+    if not (args.voice or args.voice_file):
+        try:
+            args.task_list = queue.from_texts(texts)
+        except queue.ChecklistError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
     if args.live:
         cfg.dry_run = False
         if not args.yes_live:

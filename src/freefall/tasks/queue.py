@@ -56,6 +56,55 @@ KEEP_GOING = re.compile(
     re.I,
 )
 
+# A Markdown task marker belongs immediately after a bullet. A marker in
+# a numbered task, a link such as [x](url), or a quoted label is content.
+CHECKBOX = re.compile(r"^(?P<indent>[ \t]*)[-*][ \t]+\[(?P<mark>[ xX])\](?:[ \t]+(?P<body>\S.*?))?[ \t]*$")
+
+
+class ChecklistError(ValueError):
+    """A checklist that must not fall back to one ordinary request."""
+
+
+def _indented_sample(text: str) -> bool:
+    """Keep all four leading spaces of an indented Markdown example."""
+    if not text or not text[0].isspace() or "[" not in text:
+        return False
+    lines = [line for line in text.splitlines() if line.strip()]
+    return all(line.startswith(("    ", "\t")) for line in lines) and any(CHECKBOX.fullmatch(line) for line in lines)
+
+
+def _checklist(lines: list[str]) -> TaskList | None:
+    """Recognize a flat checklist only when it is the entire request."""
+    if not any(CHECKBOX.fullmatch(line) for line in lines):
+        return None
+    if HEADING.fullmatch(lines[0]):
+        lines = lines[1:]
+    rows = [line for line in lines if not KEEP_GOING.fullmatch(line)]
+    # A heading with instructions, a quotation or a code fence makes this
+    # one request. Leave its text, including checked boxes, alone.
+    if not all(ITEM.fullmatch(line) for line in rows):
+        return None
+    if len(rows) > MAX_ITEMS:
+        raise ChecklistError(f"A checklist can have at most {MAX_ITEMS} items. Nothing was started.")
+    pending = []
+    indent = None
+    for row in rows:
+        box = CHECKBOX.fullmatch(row)
+        if not box or not box["body"] or (indent is not None and box["indent"] != indent):
+            raise ChecklistError("Use one flat checklist with [ ] or [x] and text on every line. Nothing was started.")
+        indent = box["indent"]
+        if box["mark"] == " ":
+            pending.append(box["body"])
+    return TaskList(pending, keep_going=bool(pending) and len(rows) != len(lines))
+
+
+def _require_pending(items: list[str]) -> None:
+    if not items:
+        raise ChecklistError("Every checklist item is already checked. Nothing was started.")
+    if len(items) > MAX_ITEMS:
+        raise ChecklistError(f"A task list can have at most {MAX_ITEMS} tasks. Nothing was started.")
+
+
 # How a task of a list ended, from its run's status.
 OK = "done"
 SKIPPED = "skipped"  # the user dismissed or finished it from the list before it started
@@ -71,7 +120,9 @@ class TaskList:
 
 
 def split(text: str) -> TaskList | None:
-    """The tasks of a list request, or None when `text` is one task."""
+    """A list, None for one request, or ChecklistError before scheduling."""
+    if _indented_sample(text):
+        return None
     items: list[str] = []
     keep_going = False
     lines = [ln for ln in (text or "").splitlines() if ln.strip()]
@@ -84,6 +135,9 @@ def split(text: str) -> TaskList | None:
             continue
         else:
             return None
+    if checklist := _checklist(lines):
+        _require_pending(checklist.items)
+        return checklist
     if len(items) < 2 or len(items) > MAX_ITEMS:
         return None
     return TaskList(items, keep_going)
@@ -92,12 +146,27 @@ def split(text: str) -> TaskList | None:
 def from_texts(texts: list[str]) -> TaskList:
     """The CLI's `--text`, once per task. One text may itself be a list
     (split above); a `--text "keep going if one fails"` is the list's own
-    say, not a task. Always at least one item when any text is given."""
+    say, not a task. An entirely checked request raises ChecklistError."""
     texts = [t for t in texts if t and t.strip()]
-    if len(texts) == 1:
+    if len(texts) == 1 and not _indented_sample(texts[0]):
         return split(texts[0]) or TaskList([texts[0].strip()])
     keep = any(KEEP_GOING.match(t) for t in texts)
-    items = [t.strip() for t in texts if not KEEP_GOING.match(t)]
+    items = []
+    has_checklist = False
+    for text in texts:
+        if KEEP_GOING.match(text):
+            continue
+        # Each --text is still one task unless it is itself a checklist.
+        if _indented_sample(text):
+            items.append(text)
+        elif checklist := _checklist([line for line in text.splitlines() if line.strip()]):
+            has_checklist = True
+            items.extend(checklist.items)
+            keep |= checklist.keep_going
+        else:
+            items.append(text.strip())
+    if has_checklist:
+        _require_pending(items)
     return TaskList(items, keep_going=keep and len(items) > 1)
 
 
