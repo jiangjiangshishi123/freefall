@@ -42,6 +42,17 @@ summary digest used for matching.
 
 ## Scope
 
+- Current `bench_speed.py` reports carry a simulator label. The summary
+  keeps `"simulator": true`, so it cannot be mistaken for a measurement of
+  model speed. The original label text, provider, notes and per-step
+  traces stay in the input. Earlier unlabelled reports keep their original
+  summary format and digest.
+- A launch report measures the time from process start to the first
+  simulated frame sent (`ready_ms`). Each complete, ordered startup sample
+  counts as one success. A launch that never reached the listener has
+  only a run number and counts as a failure. No user task was performed. Only aggregate
+  summaries are available for launches. Loop scenarios use the speed
+  report's first-action clock, not the duration of the entire task.
 - For speed, success uses the fixture result. For endpoint-only runs it
   means a detected end without an early cut. Live uses the verified outcome.
   Click uses the final trial verdict. A recorded first-hit time must

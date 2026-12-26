@@ -36,6 +36,10 @@ SPEED_FIELDS = set(TIMES) | {
     "replans_skipped",
 }
 SCENARIOS = {"click", "find", "search", "answer", "scroll"}
+LOOP_SCENARIOS = {"loop-search", "loop-open", "loop-menu", "loop-fail", "loop-split", "loop-vary", "loop-cycle"}
+CARD_FIELDS = {"note", "answer_full_ms", "answer_streamed", "same_card"}
+LOOP_FIELDS = {"capture_ms", "encode_ms", "loop", "model_calls"}
+LAUNCH_CLOCKS = ("listening_ms", "session_ms", "ready_ms")
 STATUSES = {"passed", "miss", "empty", "invalid", "unsupported", "provider_error", "timeout", "diverged", "incomplete"}
 
 
@@ -63,12 +67,32 @@ def require(test):
         raise ValueError("unrecognized or inconsistent benchmark data")
 
 
+def simulator_label(data, *, no_model):
+    """Recognize bench_speed's whole label. Never copy its prose or provider fields."""
+    fields = set(data) - {"args", "machine", "date", "results"}
+    if not fields:
+        return False  # earlier reports had no label
+    common = {"kind", "not_a_real_model_run", "model", "stub_delay_ms", "measures"}
+    require(common <= fields and data["kind"] == "simulator" and data["not_a_real_model_run"] is True)
+    require(isinstance(data["measures"], str))
+    if no_model:
+        require(fields == common and data["model"] == "none" and data["stub_delay_ms"] is None)
+    else:
+        require(fields == common | {"planner", "stub_decider_ms", "stub_stt_ms"} and data["model"] == "stub")
+        planner = data["args"].get("planner", "fake")
+        require((planner, data["planner"]) in (("fake", "fake:scripted"), ("codex-stub", "codex-stub")))
+        for key in ("stub_delay_ms", "stub_decider_ms", "stub_stt_ms"):
+            require(type(data[key]) in (int, float) and 0 <= data[key] < 1e9)
+    return True
+
+
 def summary(data, fixture_ids=False):
     counts = Counter()
     samples = []
     failures = []
     seen = set()
     withheld = 0
+    simulator = False
 
     def add(key, passed, ms, tag=None, *, timed=True):
         require(key not in seen and type(passed) is bool)
@@ -82,16 +106,41 @@ def summary(data, fixture_ids=False):
             failures.append(tag)
 
     if "results" in data:
-        require(set(data) <= {"args", "machine", "date", "results"})
-        endpoint = data["args"].get("replay", False)
-        require(type(endpoint) is bool and (not endpoint or not fixture_ids))
+        require(isinstance(data.get("args"), dict) and isinstance(data["results"], dict))
+        endpoint, launch, loop = flags = [data["args"].get(k, False) for k in ("replay", "launch", "loop")]
+        require(all(type(v) is bool for v in flags) and sum(flags) <= 1)
+        simulator = simulator_label(data, no_model=endpoint or launch)
+        require(not fixture_ids or not (endpoint or launch))
         kind, clock = ("endpoint", "endpoint_ms") if endpoint else ("speed", "action_ms")
+        if launch:
+            require(simulator and set(data["results"]) == {"launch"})
+            kind, clock = "launch", "ready_ms"
         planned = data["args"]["runs"]
         require(type(planned) is int and planned > 0)
         for case, runs in data["results"].items():
             require(isinstance(runs, list) and len(runs) == planned)
+            if launch:
+                # A startup that never reached the listener has just a run
+                # number. Keep that failure in the denominator, without a clock.
+                for row in runs:
+                    require(set(row) in ({"run"}, {"run", *LAUNCH_CLOCKS}))
+                    require(type(row["run"]) is int and 1 <= row["run"] <= planned)
+                    if clock not in row:
+                        add((case, row["run"]), False, None)
+                        continue
+                    times = [row[k] for k in LAUNCH_CLOCKS]
+                    require(all(type(ms) in (int, float) for ms in times))
+                    require(0 <= times[0] <= times[1] <= times[2] < 1e9)
+                    add((case, row["run"]), True, row[clock])
+                continue
+            fields = SPEED_FIELDS
             if not endpoint:
-                require(case in SCENARIOS)
+                require(not loop or case in LOOP_SCENARIOS)
+                require(case in SCENARIOS or (simulator and (case == "answer-long" or case in LOOP_SCENARIOS)))
+                if simulator:
+                    fields = fields | CARD_FIELDS
+                    if case in LOOP_SCENARIOS:
+                        fields |= LOOP_FIELDS
             timed = endpoint or case != "click" or speed_click_timing(runs) is None
             withheld += int(not timed)
             for index, row in enumerate(runs, 1):
@@ -101,7 +150,7 @@ def summary(data, fixture_ids=False):
                     require(row["no_end"] == (row[clock] is None))
                     add((case, index), not row["cut_off"] and not row["no_end"], row[clock])
                 else:
-                    require(set(row) <= SPEED_FIELDS and type(row["run"]) is int and 1 <= row["run"] <= planned)
+                    require(set(row) <= fields and type(row["run"]) is int and 1 <= row["run"] <= planned)
                     add((case, row["run"]), row["ok"], row.get(clock), [case, row["run"]], timed=timed)
     elif "runs" in data and "summary" in data and "trials" not in data:
         require(not fixture_ids and set(data) == {"summary", "runs"})
@@ -170,6 +219,8 @@ def summary(data, fixture_ids=False):
         timed_successes=len(samples),
         median_ms=round(statistics.median(samples), 3) if samples else None,
     )
+    if simulator:
+        clean["simulator"] = True
     if withheld:
         clean["timing_withheld_groups"] = withheld
     if fixture_ids:
