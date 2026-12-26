@@ -349,16 +349,12 @@ extension OnboardingView {
     var modelRow: some View {
         HStack(spacing: 10) {
             Text("Model").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
-            Group {
-                if isStatic {
-                    OBFieldLook(text: state.model, mono: true).frame(width: 220)
-                } else {
-                    TextField("Model", text: $state.model).font(.system(.body, design: .monospaced))
-                        .textFieldStyle(.roundedBorder).frame(width: 220)
-                        .onSubmit { state.applyBrainSettings() }  // as in Settings: a running brain picks it up
-                }
+            if isStatic {
+                OBFieldLook(text: state.model, mono: true).frame(width: 220)
+                    .obControl("Model name", hint: "The model id for \(chosen.name). The default is fine.")
+            } else {
+                ModelNameField(state: state, draft: $modelDraft, onboarding: true)
             }
-            .obControl("Model name", hint: "The model id for \(chosen.name). The default is fine.")
         }
     }
 

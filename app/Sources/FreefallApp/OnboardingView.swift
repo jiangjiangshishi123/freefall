@@ -21,6 +21,7 @@ struct OnboardingView: View {
     @StateObject var speech: SpeechModels
     @ViewState var flow: OnboardingFlow
     @ViewState var keyForm: OnboardingKeyForm
+    @ViewState var modelDraft = ModelNameDraft()
     @ViewState var manualOpen: Bool?
     @ViewState var apps: [String] = []
     @ViewState var guide: GuidePhase
@@ -79,6 +80,8 @@ struct OnboardingView: View {
             guideTask?.cancel()
             state.testVoice?.stop()
         }
+        .onChange(of: state.provider) { _, _ in modelDraft = ModelNameDraft() }
+        .onChange(of: state.model) { _, _ in modelDraft = ModelNameDraft() }
         .onChange(of: flow.step) { _, step in if !isStatic { remember(step) } }
         // Back from System Settings: pick up a switch turned on there.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -112,6 +115,7 @@ struct OnboardingView: View {
     }
 
     func primary() {
+        if flow.step == .agent && showManual { modelDraft.apply(to: state) }
         if flow.step == .share { state.acceptDisclosure() }
         move { $0.next(facts) }
     }
@@ -283,6 +287,7 @@ struct OnboardingView: View {
 
     var footerNote: String? {
         switch flow.step {
+        case .agent where modelDraft.pending(in: state) != nil && showManual: return "Continue saves the model name."
         case .permissions: return "\(grantedCount) of \(neededCount) allowed"
         case .practice where !flow.canFinish(facts): return "Agree to what is sent first"
         default: return nil

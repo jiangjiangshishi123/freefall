@@ -55,6 +55,8 @@ struct SettingsView: View {
                 case .about: about
                 }
             }
+            .onChange(of: state.provider) { _, _ in modelDraft = ModelNameDraft() }
+            .onChange(of: state.model) { _, _ in modelDraft = ModelNameDraft() }
             .formStyle(.grouped)
             .toggleStyle(CanopySwitch())
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -152,6 +154,8 @@ struct SettingsView: View {
         }
     }
 
+    @ViewState var modelDraft = ModelNameDraft()
+
     var brainSection: some View {
         Section(header: FormHeader("Brain")) {
             LabeledContent("Brain") {
@@ -193,8 +197,7 @@ struct SettingsView: View {
                     })) {
                         ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
                     }.labelsHidden().frame(width: 110)
-                    TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 130)
-                        .onSubmit { state.brainSettingsChanged() }
+                    ModelNameField(state: state, draft: $modelDraft)
                 }
             }
             ModelPicksNote(provider: state.provider, model: state.model)
