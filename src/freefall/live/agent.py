@@ -560,7 +560,7 @@ class LiveAgent:
         elif ev.kind == "transcript_out":
             if self.heard_stop:
                 return
-            self.agent_text += ev.text
+            self.agent_text = ev.text if ev.args.get("new_caption") else self.agent_text + ev.text
             await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
         elif ev.kind == "audio_out":
             if self.speak and not self.heard_stop:
@@ -578,14 +578,18 @@ class LiveAgent:
             await s.emit("live.activity", who="user", active=ev.active)
         elif ev.kind == "interrupted":
             # Discard the partial reply before either turn_complete or the next reply arrives.
-            self.agent_text = ""
+            if not ev.args.get("preserve_caption"):
+                self.agent_text = ""
             self.playing_until = NOT_PLAYING
             self.metrics.interrupts += 1
             await s.emit("live.activity", who="agent", active=False, interrupted=True)
         elif ev.kind == "turn_complete":
-            if self.agent_text.strip():
-                self.trace.append({"t": round(s.clock.now(), 3), "agent": self.agent_text[-200:]})
-                await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=True)
+            if ev.args.get("preserve_caption"):
+                return
+            text = ev.args.get("caption", self.agent_text)
+            if text.strip() and not self.heard_stop:
+                self.trace.append({"t": round(s.clock.now(), 3), "agent": text[-200:]})
+                await s.emit("live.transcript", role="agent", text=text[-400:], final=True)
             self.agent_text = ""
         elif ev.kind == "usage" and ev.usage:
             self.metrics.usage.add(ev.usage)

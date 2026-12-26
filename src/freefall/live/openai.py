@@ -24,6 +24,7 @@ from ..config import ws_proxy
 from ..providers.base import ProviderError
 from ..types import Frame, ToolSpec
 from .base import LiveEvent, Usage
+from .openai_captions import ReplyCaptions
 
 
 def usage_from(u: dict[str, Any]) -> Usage:
@@ -82,6 +83,7 @@ class OpenAIRealtimeBackend:
         self.frames_sent = 0
         self.reconnects = 0
         self._last_audio = 0
+        self._captions = ReplyCaptions() if self.vendor == "openai" else None
 
     def url(self) -> str:
         return self.base_url.replace("https://", "wss://", 1) + "/realtime?" + urlencode({"model": self.model})
@@ -121,6 +123,8 @@ class OpenAIRealtimeBackend:
             proxy=ws_proxy(url),
         )
         self._ws = await self._cm.__aenter__()
+        if self._captions is not None:
+            self._captions = ReplyCaptions()
         await self._send(self.session_update(system, tools))
         self._images.clear()
         self._crops_since_full = 0
@@ -198,7 +202,9 @@ class OpenAIRealtimeBackend:
                 return
             kind = ev.get("type", "")
             if kind in ("response.output_text.delta", "response.output_audio_transcript.delta"):
-                yield LiveEvent("transcript_out", text=ev.get("delta", ""))
+                caption = self._captions.delta(ev) if self._captions else {}
+                if caption is not None:
+                    yield LiveEvent("transcript_out", text=ev.get("delta", ""), args=caption)
             elif kind == "response.output_audio.delta":
                 yield LiveEvent("audio_out", audio=base64.b64decode(ev.get("delta", "")))
             elif kind == "conversation.item.input_audio_transcription.delta":
@@ -220,13 +226,16 @@ class OpenAIRealtimeBackend:
                 except ValueError:
                     args = {"_raw": ev.get("arguments")}
                 yield LiveEvent("tool_call", call_id=ev.get("call_id", ""), name=ev.get("name", ""), args=args)
+            elif kind == "response.created" and self._captions:
+                self._captions.start(ev.get("response"))
             elif kind == "response.done":
                 resp = ev.get("response") or {}
+                caption = self._captions.finish(resp) if self._captions else {}
                 if resp.get("status") == "cancelled":
-                    yield LiveEvent("interrupted")
+                    yield LiveEvent("interrupted", args=caption if caption.get("preserve_caption") else {})
                 if resp.get("usage"):
                     yield LiveEvent("usage", usage=usage_from(resp["usage"]))
-                yield LiveEvent("turn_complete")
+                yield LiveEvent("turn_complete", args=caption)
             elif kind == "error":
                 err = ev.get("error") or {}
                 yield LiveEvent("error", text=str(err.get("code") or err.get("message") or "error"))
