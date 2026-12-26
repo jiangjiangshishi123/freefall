@@ -1,0 +1,36 @@
+Main a85dec96 | Live.find and Live.act on synthetic controls
+Each click below is a recorded call to a mock client. No desktop input.
+
+tied Save           find point   | act sent    | mock client ['click 50 30']
+second Save         find point   | act sent    | mock client ['click 50 90']
+Reply vs Reply All  find point   | act sent    | mock client ['click 50 30']
+stale Save ref      find point   | act sent    | mock client ['click 50 30']
+
+Same 17 cases covering ties, exact names, stale references and row positions
+FAILED tests/proof_1056.py::test_requested_words_can_break_a_fuzzy_tie_in_either_order[Save-Save As]
+15 failed, 2 passed, 111 deselected in 9.77s
+
+PR 29a63a62 on the same main | Ask which control, then honor an explicit ordinal
+
+tied Save           find clarify | act clarify | mock client []
+second Save         find point   | act sent    | mock client ['click 50 90']
+Reply vs Reply All  find clarify | act clarify | mock client []
+stale Save ref      find point   | act clarify | mock client []
+
+Same 17 cases covering ties, exact names, stale references and row positions
+17 passed, 111 deselected in 6.43s
+
+After checking the client calls | Live.find cross-check using PR 857
+Every ambiguous case requires an explicit clarification flag.
+
+names/base/default - main {'wrong_target': 18, 'passed': 2} -> PR {'passed': 20}
+names/base/mirror - main {'passed': 18, 'wrong_target': 2} -> PR {'passed': 20}
+names/base changed when flipped: 16 -> 0
+names/all/default - main {'wrong_target': 56, 'not_recalled': 20, 'false_pick': 20, 'passed': 4} -> PR {'passed': 40, 'unneeded_clarification': 60}
+names/all/mirror - main {'passed': 36, 'not_recalled': 20, 'wrong_target': 24, 'false_pick': 20} -> PR {'passed': 40, 'unneeded_clarification': 60}
+names/all changed when flipped: 32 -> 0
+same/all/default - main {'false_pick': 20} -> PR {'passed': 20}
+same/all/mirror - main {'false_pick': 20} -> PR {'passed': 20}
+popover/all/upper_first - main {'passed': 60} -> PR {'passed': 60}
+popover/all/lower_first - main {'passed': 60} -> PR {'passed': 60}
+popover/all changed when flipped: 0 -> 0
