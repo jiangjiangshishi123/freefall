@@ -1,0 +1,31 @@
+Main 97ea463f  |  In-memory MCP, solid synthetic JPEGs, three local checker aliases
+$ python issue-repro.py && python lifecycle.py
+SDK calls 12 | explicit tool errors 0
+local white ['black', 'white'] isError=False choice black p 0.5 score 0.0
+local white ['white', 'black'] isError=False choice white p 0.5 score 0.0
+local black ['black', 'white'] isError=False choice black p 0.5 score 0.0
+local black ['white', 'black'] isError=False choice white p 0.5 score 0.0
+Counters are starts, synthetic frames, stops
+local -> local observe False error False after decide (1, 1, 0) before close (1, 1, 0) after close (1, 1, 1)
+openai:fixture -> local observe False error False after decide (1, 1, 0) before close (1, 1, 0) after close (1, 1, 1)
+fake -> fake observe False error False after decide (1, 1, 0) before close (1, 1, 0) after close (1, 1, 1)
+local -> local observe True error False after decide (1, 1, 0) before close (1, 1, 0) after close (1, 1, 1)
+$ pytest tests/test_mcp_screen_decider.py
+12 failed, 5 passed in 0.67s
+
+PR 5ba5bc6b  |  Same questions and frames, no automatic model switch
+$ python issue-repro.py && python lifecycle.py
+SDK calls 12 | explicit tool errors 12
+local white ['black', 'white'] isError=True Error executing tool freefall_decide: The local decider reads text only and cannot answer screen questions. Use freefall_observe to inspect the frame or configure a decider that accepts images.
+Counters are starts, synthetic frames, stops
+local -> local observe False error True after decide (0, 0, 0) before close (0, 0, 0) after close (0, 0, 0)
+openai:fixture -> local observe False error True after decide (0, 0, 0) before close (0, 0, 0) after close (0, 0, 0)
+fake -> fake observe False error False after decide (1, 1, 0) before close (1, 1, 0) after close (1, 1, 1)
+local -> local observe True error True after decide (0, 0, 0) before close (1, 1, 0) after close (1, 1, 1)
+$ pytest tests/test_mcp_screen_decider.py
+17 passed in 0.53s
+
+After combining #3236 and #3251
+doctor --config-sources picked local planner policy
+MCP screen decision rejected without exposing the private marker
+Requested task states preserved [('active', None), ('done', 'needs_input')] label Working
