@@ -1,0 +1,34 @@
+Main a85dec96 | three synthetic lines, only the first two count as dispatched
+    #  command                               obs    net    inf   line   disp    app     fb  total
+-------------------------------------------------------------------------------------------------
+1.1    type "hello"                          100    100    100    100    100      -      -    500
+2.1    type "hello"                          100    100    100    100    100      -      -    500
+3.1    type "hello"                          100    100    100    100    100      -      -    500
+
+$ pytest tests/test_replay.py -k skipped_repeat
+FAILED tests/test_replay.py::test_replay_marks_the_skipped_repeat_instead_of_a_third_dispatch
+1 failed in 5.46s
+
+PR 2146035e | no clock for an action that was never sent
+    #  command                               obs    net    inf   line   disp    app     fb  total
+-------------------------------------------------------------------------------------------------
+1.1    type "hello"                          100    100    100    100    100      -      -    500
+2.1    type "hello"                          100    100    100    100    100      -      -    500
+3.1    [skipped repeat] type "hello"         100    100    100    100      -      -      -      -
+
+$ pytest tests/test_replay.py
+.......                                                                                         [100%]
+7 passed in 4.81s
+
+Local combination with a85dec96 | tree d4cf7e66
+    #  command                               obs    net    inf   line   disp    app     fb  total
+-------------------------------------------------------------------------------------------------
+1.1    type "hello"                          100    100    100    100    100      -      -    500
+2.1    type "hello"                          100    100    100    100    100      -      -    500
+3.1    [skipped repeat] type "hello"         100    100    100    100      -      -      -      -
+
+$ pytest tests/test_replay.py
+.......                                                                                         [100%]
+7 passed in 5.48s
+
+Offline timing rows. No keyboard, pointer, screen, model or real history.
