@@ -1,3 +1,4 @@
+import Combine
 import FreefallClient
 import FreefallCore
 import SwiftUI
@@ -29,6 +30,11 @@ struct SettingsView: View {
     @ViewState var noteText = ""
     /// The app whose notes Remove is about to delete (asks first).
     @ViewState var removeNotesApp: String?
+
+    /// Only this Settings window receives its command box's requests. Keep a
+    /// request until the window is mounted, then leave selection to the user.
+    typealias PaneRequests = CurrentValueSubject<Pane?, Never>
+    var paneRequests = PaneRequests(nil)
 
     var body: some View {
         NavigationSplitView {
@@ -65,6 +71,10 @@ struct SettingsView: View {
         }
         .tint(P.canopy)
         .frame(width: 700, height: 520)
+        .onReceive(paneRequests.compactMap { $0 }) { target in
+            pane = target
+            paneRequests.send(nil)
+        }
     }
 
     var general: some View {

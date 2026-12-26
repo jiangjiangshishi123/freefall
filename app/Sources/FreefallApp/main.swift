@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var statusItem: NSStatusItem?
     let popover = NSPopover()
     var windows: [String: NSWindow] = [:]
+    private let settingsRequests = SettingsView.PaneRequests(nil)
     var hotkey: Hotkey?
     var stopHotkey: Hotkey?
     var openHotkey: Hotkey?
@@ -197,7 +198,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func commandView(maximumHeight: CGFloat) -> PopoverView {
         PopoverView(state: state, openSettings: { [weak self] in self?.show("settings") },
-                    openHistory: { [weak self] in self?.show("history") }, maximumHeight: maximumHeight)
+                    openHistory: { [weak self] in self?.show("history") },
+                    settingsRequests: settingsRequests, maximumHeight: maximumHeight)
     }
 
     /// Watches the shown popover's window; AppKit can move or grow it after
@@ -435,7 +437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             NSApp.activate()  // macOS 14 cooperative activation
             return
         }
-        let w = AppWindows.make(name, state: state) { [weak self] in
+        let w = AppWindows.make(name, state: state, settingsRequests: settingsRequests) { [weak self] in
             self?.windows[name]?.close()
             if name != "disclosure" { self?.state.connect() }  // accepting connects by itself
         }
@@ -448,7 +450,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 }
 
 enum AppWindows {
-    static func make(_ name: String, state: AppState, onboardingDone: @escaping () -> Void = {}) -> NSWindow {
+    static func make(_ name: String, state: AppState, settingsRequests: SettingsView.PaneRequests? = nil,
+                     onboardingDone: @escaping () -> Void = {}) -> NSWindow {
         let view: AnyView
         var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
         var title = "Freefall"
@@ -463,7 +466,8 @@ enum AppWindows {
             view = AnyView(OnboardingView(state: state, flow: flow, finish: onboardingDone))
             style.insert(.fullSizeContentView)
         case "settings":
-            view = AnyView(SettingsView(state: state))
+            let requests = settingsRequests ?? .init(nil)
+            view = AnyView(SettingsView(state: state, pane: requests.value ?? .general, paneRequests: requests))
             title = "Settings"
             style.insert(.fullSizeContentView)
         case "history":

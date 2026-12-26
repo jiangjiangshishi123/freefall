@@ -7,6 +7,7 @@ struct PopoverView: View {
     @ObservedObject var state: AppState
     var openSettings: () -> Void = {}
     var openHistory: () -> Void = {}
+    var settingsRequests: SettingsView.PaneRequests?
     /// The tallest the box may be on the screen it opens on
     /// (`CommandBox.maxHeight`); nil for previews and `--shot` renders.
     var maximumHeight: CGFloat?
@@ -112,6 +113,11 @@ struct PopoverView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private func revealSettings(_ pane: SettingsView.Pane) {
+        settingsRequests?.send(pane)
+        openSettings()
+    }
+
     /// The selected model cannot do real work (the Demo model, or no key):
     /// say so plainly and offer one click to a model that can.
     func modelOffer(_ offer: ModelChoice.Offer) -> some View {
@@ -123,9 +129,12 @@ struct PopoverView: View {
             }
             .accessibilityElement(children: .combine)
             HStack(spacing: 10) {
-                Button(offer.title) { if !state.acceptModelOffer() { openSettings() } }.buttonStyle(PrimaryButton())
+                Button(offer.title) { if !state.acceptModelOffer() { revealSettings(.models) } }
+                    .buttonStyle(PrimaryButton())
+                    .accessibilityHint(offer.provider == nil ? "Opens Models in Settings." : "")
                 if offer.provider != nil {
-                    Button("Other models") { openSettings() }.buttonStyle(LinkButton())
+                    Button("Other models") { revealSettings(.models) }.buttonStyle(LinkButton())
+                        .accessibilityHint("Opens Models in Settings.")
                 }
             }
         }
@@ -222,7 +231,8 @@ struct PopoverView: View {
             if dismissable {
                 Button("OK") { state.talkMovedNote = nil }.buttonStyle(LinkButton())
             } else {
-                Button("Change") { openSettings() }.buttonStyle(LinkButton())
+                Button("Change") { revealSettings(.shortcuts) }.buttonStyle(LinkButton())
+                    .accessibilityHint("Opens Shortcuts in Settings.")
             }
         }
     }
