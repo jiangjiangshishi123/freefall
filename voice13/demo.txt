@@ -1,0 +1,36 @@
+Automatic local fallback when the default speech service has no key
+Each row shows the choice, requested code, model, language option and recognition count.
+Synthetic PCM, temporary model files and a stand-in ONNX runtime. No speech service calls.
+
+Main 97ea463f | First installed model, even with an unsupported language
+Canary and Whisper Small installed
+auto   zh-CN    canary:180m-flash  en     calls=1
+auto   ja-JP    canary:180m-flash  en     calls=1
+auto   fr-CA    canary:180m-flash  fr     calls=1
+auto   auto     canary:180m-flash  en     calls=1
+auto   zz       canary:180m-flash  en     calls=1
+chosen zh-CN    canary:180m-flash  en     calls=1
+All four models installed
+auto   zh-Hant  parakeet:v3        detect calls=1
+auto   pt-BR    parakeet:v3        detect calls=1
+auto   yue-HK   parakeet:v3        detect calls=1
+
+Regression tests | regional hints, explicit services, cancellation and single delivery
+11 failed, 17 passed in 1.20s
+
+PR d9293f8b | Prefer an installed match. Keep explicit selections.
+Canary and Whisper Small installed
+auto   zh-CN    whisper:small      detect calls=1
+auto   ja-JP    whisper:small      detect calls=1
+auto   fr-CA    canary:180m-flash  fr     calls=1
+auto   auto     canary:180m-flash  en     calls=1
+auto   zz       canary:180m-flash  en     calls=1
+chosen zh-CN    canary:180m-flash  en     calls=1
+All four models installed
+auto   zh-Hant  whisper:small      detect calls=1
+auto   pt-BR    parakeet:v3        detect calls=1
+auto   yue-HK   whisper:turbo      detect calls=1
+
+Regression tests | regional hints, explicit services, cancellation and single delivery
+28 passed in 1.23s
+Detect means the model auto-detects the language. This measures routing only.

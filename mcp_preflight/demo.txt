@@ -1,0 +1,19 @@
+Three MCP tools | Empty requests and malformed batches | In-memory transport
+A stub counts requests for a desktop backend and refuses each one before creation.
+No display, real capture, model calls or keyboard input.
+
+Main 97ea463f | Two empty tasks, six invalid action batches and an empty question list
+$ pytest -s -k local_session_never_needs_a_frame tests/test_mcp_request_shape.py
+backend requests for 9 calls: 9
+$ pytest tests/test_mcp_request_shape.py
+10 failed, 2 passed in 1.38s
+
+PR 1cd57da4 | Eight tool errors and one successful empty result before the bridge
+$ pytest -s -k local_session_never_needs_a_frame tests/test_mcp_request_shape.py
+backend requests for 9 calls: 0
+$ pytest tests/test_mcp_request_shape.py
+12 passed in 0.95s
+
+Control | A multiline task, 12 complete commands and a nonempty question list
+$ pytest -k valid_calls_reach_the_same_bridge tests/test_mcp_request_shape.py
+2 passed, 10 deselected in 0.73s

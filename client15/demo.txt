@@ -1,0 +1,40 @@
+Main 97ea463f  |  Two of four checked, then all checked, then a note with a checklist
+$ python guarded-probe.py    # In-memory sessions and a scripted planner
+typed pending tasks 4 planner calls 4 checked tasks 2 single original False
+typed done tasks 2 planner calls 2 checked tasks 2 single original False
+typed content tasks 1 planner calls 1 checked tasks 0 single original True
+MCP pending tasks 4 planner calls 4 checked tasks 2 single original False
+MCP done tasks 2 planner calls 2 checked tasks 2 single original False
+MCP content tasks 1 planner calls 1 checked tasks 0 single original True
+Guarded calls: capture=0 display=0 cursor=0 HTTP=0 socket=0 input=0 telemetry=0
+$ python guarded-tests.py tests/test_task_checklists.py
+21 failed, 8 passed in 1.49s
+Session checks 5 dry-run, no frames, no commands
+$ cargo test --offline  # In-memory transport, fake clock and desktop
+  left: Err("timed out before the task ended")
+ right: Err("Every checklist item is already checked. Nothing was started.")
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 88 filtered out; finished in 0.12s
+
+PR a3d9c78a  |  Only pending tasks reach the planner. A note stays one request.
+$ python guarded-probe.py    # In-memory sessions and a scripted planner
+typed pending tasks 2 planner calls 2 checked tasks 0 single original False
+typed done tasks 0 planner calls 0 checked tasks 0 single original False
+typed content tasks 1 planner calls 1 checked tasks 0 single original True
+MCP pending tasks 2 planner calls 2 checked tasks 0 single original False
+MCP done tasks 0 planner calls 0 checked tasks 0 single original False
+MCP content tasks 1 planner calls 1 checked tasks 0 single original True
+Guarded calls: capture=0 display=0 cursor=0 HTTP=0 socket=0 input=0 telemetry=0
+$ python guarded-tests.py tests/test_task_checklists.py
+29 passed in 1.25s
+Session checks 5 dry-run, no frames, no commands
+$ cargo test --offline  # In-memory transport, fake clock and desktop
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 88 filtered out; finished in 0.01s
+
+After combining task storage, Chinese and Japanese numbering, and client list handling
+$ python guarded-combo.py    # In-memory SQLite and a refused insert
+Chinese and Japanese numbering preserved. Mixed numbering stays one request.
+Refused pending item: tasks=0 history=0 planner calls=0
+Checked blocked item: pending tasks=2 planner calls=2 duplicate preserved
+Guarded calls: capture=0 display=0 cursor=0 HTTP=0 socket=0 input=0 telemetry=0
+$ cargo test --offline  # Wait for user tasks only
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 89 filtered out; finished in 0.01s
