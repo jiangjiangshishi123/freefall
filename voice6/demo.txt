@@ -1,0 +1,37 @@
+Main a85dec96 | Push to talk, no speech key, same synthetic PCM throughout
+
+Parakeet cannot load, Whisper works
+  attempted ['parakeet:v3']
+  received (model, rate, hint, same PCM) []
+  task starts 0 fallback notices ['No key for OpenAI speech. See Settings.']
+Only Whisper is installed
+  attempted ['whisper:small']
+  received (model, rate, hint, same PCM) [('whisper:small', 24000, 'fr', True)]
+  task starts 1 fallback notices []
+Neither can load
+  attempted ['parakeet:v3']
+  received (model, rate, hint, same PCM) []
+  task starts 0 fallback notices ['No key for OpenAI speech. See Settings.']
+
+Same three regression cases with a missing key, local-only speech and all starts failing
+E     Right contains one more item: 'whisper:small'
+3 failed in 1.72s
+
+PR 2decaa94 | Start the next installed fallback before sharing any local audio
+
+Parakeet cannot load, Whisper works
+  attempted ['parakeet:v3', 'whisper:small']
+  received (model, rate, hint, same PCM) [('whisper:small', 24000, 'fr', True)]
+  task starts 1 fallback notices []
+Only Whisper is installed
+  attempted ['whisper:small']
+  received (model, rate, hint, same PCM) [('whisper:small', 24000, 'fr', True)]
+  task starts 1 fallback notices []
+Neither can load
+  attempted ['parakeet:v3', 'whisper:small']
+  received (model, rate, hint, same PCM) []
+  task starts 0 fallback notices ['2 speech models could not start.']
+
+Same three regression cases with a missing key, local-only speech and all starts failing
+3 passed in 1.40s
+No microphone, real model, service or desktop action.
