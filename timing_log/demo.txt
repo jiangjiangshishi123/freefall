@@ -1,0 +1,26 @@
+Main a85dec96   |   A synthetic request containing Tangerine. The reply contains Orchard.
+completed tasks 1
+Tangerine present in ['turn']
+Orchard present in ['turn_done', 'timing', 'run_done']
+action timings 1
+
+$ pytest tests/test_timing_log.py -k answer_reaches
+E     'Orchard' is contained here:
+FAILED tests/test_timing_log.py::test_answer_reaches_the_user_but_only_the_normal_log_keeps_its_te
+1 failed, 1 passed in 0.40s
+
+PR 5667b811    |   --runs-dir timings --timings-only   (session log only)
+completed tasks 1
+Tangerine present in []
+Orchard present in []
+action timings 1
+
+$ pytest tests/test_timing_log.py -k answer_reaches
+..                                                                                              [100%]
+2 passed in 0.42s
+
+$ pytest tests/test_timing_log.py   (warnings treated as errors)
+...........                                                                                     [100%]
+11 passed in 0.48s
+
+Same reply to the simulated client. No provider, screen capture or desktop input.
