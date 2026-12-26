@@ -1,0 +1,58 @@
+Main a85dec96    |   Synthetic tasks 41 and 42 both start at command 1.1
+$ freefall replay demo.jsonl
+replay demo.jsonl
+[  2.000] done: type
+[  5.000] done: scroll
+
+    #  command                               obs    net    inf   line   disp    app     fb  total
+-------------------------------------------------------------------------------------------------
+1.1    type                                    -      -      -      -      -      -      -      -
+1.1    scroll                                  -      -      -      -      -      -      -      -
+$ pytest  (one test for separate timing tables)
+FAILED tests/test_replay_tasks.py::test_ordinary_replay_groups_the_repeated_turn_numbers_by_task
+1 failed in 1.16s
+
+PR 7f9d27ce    |   Same session, no real history read
+$ freefall replay demo.jsonl
+replay demo.jsonl
+index=1 task_id=41 mode=dry-run
+[  2.000] done: type
+
+    #  command                               obs    net    inf   line   disp    app     fb  total
+-------------------------------------------------------------------------------------------------
+1.1    type                                    -      -      -      -      -      -      -      -
+index=2 task_id=42 mode=background
+[  5.000] done: scroll
+
+    #  command                               obs    net    inf   line   disp    app     fb  total
+-------------------------------------------------------------------------------------------------
+1.1    scroll                                  -      -      -      -      -      -      -      -
+$ freefall replay demo.jsonl --list-tasks
+index=1 task_id=41 mode=dry-run status=done
+index=2 task_id=42 mode=background status=done
+$ freefall replay demo.jsonl --task-id 42
+index=2 task_id=42 mode=background status=done
+[  5.000] done: scroll
+
+    #  command                               obs    net    inf   line   disp    app     fb  total
+-------------------------------------------------------------------------------------------------
+1.1    scroll                                  -      -      -      -      -      -      -      -
+Reactivated task 41 in the same synthetic session.
+$ freefall replay demo.jsonl --task-id 41
+cannot replay demo.jsonl: task ID occurs more than once. Use --list-tasks and --task-index.
+exit 1
+$ freefall replay demo.jsonl --task-index 3
+index=3 task_id=41 mode=guide status=done
+[  8.000] done: point
+
+    #  command                               obs    net    inf   line   disp    app     fb  total
+-------------------------------------------------------------------------------------------------
+1.1    point                                   -      -      -      -      -      -      -      -
+An interrupted fourth task has no end record.
+$ freefall replay demo.jsonl --task-index 4
+index=4 task_id=43 mode=dry-run status=incomplete
+exit 1
+
+$ pytest  (same test with the updated replay reader)
+.                                                                                               [100%]
+1 passed in 0.83s
