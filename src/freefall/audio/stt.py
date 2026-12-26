@@ -27,6 +27,7 @@ import re
 import time
 import wave
 from typing import Protocol
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -370,6 +371,18 @@ class DeepSeekTranscription:
     def key_missing(self) -> bool:
         return not self._key
 
+    def _endpoint(self) -> str:
+        """The planner's OpenAI-compatible base may already end in /v1.
+
+        Only extend the path, ahead of any query or fragment. Keep proxy
+        prefixes escaped so e.g. /tenant%2Fv1 stays one path segment.
+        """
+        base = urlsplit(self.base_url)
+        path = base.path.rstrip("/")
+        if not path.endswith("/v1"):
+            path += "/v1"
+        return base._replace(path=path + "/tools/asr").geturl()
+
     async def transcribe(self, pcm: bytes, rate: int) -> str:
         if self.key_missing:
             raise MissingSTTKey(self.name)
@@ -379,7 +392,7 @@ class DeepSeekTranscription:
             raise AudioTooLong("DeepSeek", seconds, self.MAX_SECONDS)
         t0 = time.perf_counter()
         resp = await client(self.base_url).post(
-            f"{self.base_url}/v1/tools/asr",
+            self._endpoint(),
             headers={"authorization": f"Bearer {self._key}"},
             files={"file": ("audio.wav", pcm_to_wav(pcm, rate), "audio/wav")},
             timeout=httpx.Timeout(30.0),

@@ -566,6 +566,8 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 **Where do my keys go?** The app keeps them in your login Keychain and passes the ones the brain needs (your model's key, the Live model's key, and OpenAI's for voice) to the brain it starts, as environment variables of that one process. A brain you start yourself, and the command line, read your environment instead. Keys are never written to files or logs, and provider errors that echo a key back are scrubbed before they are shown or logged.
 
+**Can I keep `/v1` in my DeepSeek base URL?** Yes. Whether you set `FREEFALL_DEEPSEEK_BASE_URL` to `https://api.deepseek.com` or `https://api.deepseek.com/v1`, push to talk with `deepseek:asr` uses `/v1/tools/asr`. If you use a gateway, Freefall preserves the path prefix. For example, `/team/v1` becomes `/team/v1/tools/asr`. The gateway needs to support speech as well as chat.
+
 **My Ollama-compatible endpoint requires a Bearer key.** Set `OLLAMA_API_KEY` in the environment of the process that starts the brain, and the gateway's URL in the brain's config (`~/.config/freefall/config.toml`):
 
 ```toml
