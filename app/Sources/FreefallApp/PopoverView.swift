@@ -359,16 +359,19 @@ struct PopoverView: View {
                 Text("Nothing yet. Ask for something above.").font(T.callout).foregroundStyle(P.ink2).frame(height: 26)
             }
             ForEach(state.recent) { t in
+                let mode = t.historyMode
                 HStack(spacing: 8) {
                     StepGlyph(status: t.historyStatus.glyph)
                     Text(t.title).font(T.body).foregroundStyle(P.ink).lineLimit(1).truncationMode(.middle)
-                    Spacer()
-                    Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
+                    Spacer(minLength: 0)
+                    Text(mode.label).font(T.caption).foregroundStyle(P.ink2).fixedSize()
+                        .help(mode.detail).accessibilityHidden(true)
+                    Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3).fixedSize()
                     Text(ago(t.started)).font(T.caption).foregroundStyle(P.ink3).frame(width: 34, alignment: .trailing)
                 }
                 .frame(height: 26)
                 .accessibilityElement(children: .combine)
-                .accessibilityValue(t.historyStatus.label)
+                .accessibilityValue("\(t.historyStatus.label), \(mode.detail)")
             }
         }
     }

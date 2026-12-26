@@ -357,6 +357,8 @@ If screen capture cannot start, the overlay says why. Check Screen Recording for
 | Drive | Uses the real mouse and keyboard, like a person. Needs "Allow Drive mode" in Settings. | moves | you take over: the command stops and held keys and buttons are released |
 | Guide | Answers "how do I...?" out loud, then flies the companion to the right spot with a label and can circle, highlight or draw an arrow. Never clicks or types: the app refuses every acting command in this mode. | never moves | nothing: you are meant to follow along |
 
+**Recent and History** show the session mode recorded for each task. A completed Dry-run posted no input. **Dry-run steps** means the log includes individual simulated commands. Open the task in History to see the recorded session mode alongside that note.
+
 In Drive and Dry-run, moving the mouse or typing can interrupt a request while the model is still planning. Use the confirmation prompt normally when Freefall asks for approval.
 
 In every mode, **Esc twice** within one second stops everything. Actions that need your confirmation show a countdown pill with Cancel and Now:

@@ -1200,7 +1200,9 @@ final class AppState: ObservableObject {
             // update from a closed or dropped one would bring back a task
             // already marked stopped.
             guard let self, let s, self.session === s, self.brainSession != nil else { return }
-            self.taskUpdated(t)
+            // Settings can already name a different provider while this brain
+            // is stopping. Demo may have forced this session into a dry run.
+            self.taskUpdated(t, mode: s.config.mode)
         }
         s.events.commandDone = { [weak self] c, out in
             if c.line.hasPrefix("type ") { self?.insertFinished(ok: out.ok, dryRun: c.mode == InputMode.dryRun.rawValue) }
@@ -1811,8 +1813,8 @@ final class AppState: ObservableObject {
 
     // MARK: - Task bookkeeping
 
-    func taskUpdated(_ t: TaskUpdated) {
-        TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)
+    func taskUpdated(_ t: TaskUpdated, mode: InputMode) {
+        TaskBook.update(t, session: brainSession, mode: mode.rawValue, in: &tasks)
         // Task ids restart with each brain session; this set is cleared on connect.
         if MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),
            rememberedTaskIDs.insert(t.task_id).inserted {

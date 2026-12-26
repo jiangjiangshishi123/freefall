@@ -1,5 +1,19 @@
 import FreefallClient
+import FreefallCore
 import SwiftUI
+
+extension TaskRecord {
+    /// A session can also receive individual dry-run commands. Flag those
+    /// steps without claiming that the entire task was a preview.
+    var historyMode: (label: String, detail: String) {
+        let recorded = mode == "dryRun" ? InputMode.dryRun : InputMode(rawValue: mode)
+        let title = recorded?.title ?? "Unknown mode"
+        if recorded != .dryRun, steps.contains(where: { $0.via == InputMode.dryRun.rawValue }) {
+            return ("Dry-run steps", "\(title), includes dry-run steps")
+        }
+        return (title, title)
+    }
+}
 
 /// History: tasks by day, each action with its six clocks
 /// (See, Send, Think, Act, App, Check). 780 x 520.
@@ -61,18 +75,26 @@ struct HistoryView: View {
     }
 
     func row(_ t: TaskRecord) -> some View {
-        HStack(spacing: 8) {
+        let mode = t.historyMode
+        return HStack(spacing: 8) {
             StepGlyph(status: t.historyStatus.glyph)
             VStack(alignment: .leading, spacing: 1) {
-                Text(t.title).font(T.body).lineLimit(1)
-                Text(t.started.formatted(date: .omitted, time: .shortened)).font(T.caption).foregroundStyle(P.ink3)
+                HStack(spacing: 4) {
+                    Text(t.title).font(T.body).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3).fixedSize()
+                }
+                HStack(spacing: 4) {
+                    Text(mode.label).foregroundStyle(P.ink2).fixedSize().accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                    Text(t.started.formatted(date: .omitted, time: .shortened)).foregroundStyle(P.ink3)
+                }
+                .font(T.caption).lineLimit(1)
             }
-            Spacer()
-            Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
         }
         .frame(height: 34)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(t.historyStatus.label)
+        .accessibilityValue("\(t.historyStatus.label), \(mode.detail)")
     }
 
     func detail(_ t: TaskRecord) -> some View {
@@ -120,7 +142,7 @@ struct HistoryView: View {
         let cal = Calendar.current
         let day = cal.isDateInToday(t.started) ? "Today" : cal.isDateInYesterday(t.started) ? "Yesterday"
             : t.started.formatted(.dateTime.day().month(.abbreviated))
-        var s = "\(day) \(t.started.formatted(date: .omitted, time: .shortened)) · \(t.mode.capitalized) · \(t.steps.count) actions · \(String(format: "%.1f s", t.duration))"
+        var s = "\(day) \(t.started.formatted(date: .omitted, time: .shortened)) · \(t.historyMode.detail) · \(t.steps.count) actions · \(String(format: "%.1f s", t.duration))"
         if waited > 0 { s += String(format: ", %.1f s of it waiting for you", waited / 1000) }
         return s
     }
