@@ -53,6 +53,9 @@ struct PopoverView: View {
                 }
                 .frame(idealHeight: activityHeight, maxHeight: activityHeight)
                 .scrollBounceBehavior(.basedOnSize)
+                // A replacement starts at the top, even if the reader reached
+                // the last line of the previous answer. Keep the Ask field intact.
+                .id(state.answer).id(state.answerIsProblem)
             } else {
                 activity
             }
@@ -270,10 +273,8 @@ struct PopoverView: View {
     /// The latest answer in words: copy it, or type it into the field you were in.
     func answerCard(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeader(text: state.answerIsProblem ? "What happened" : "Answer",
-                          trailing: AnyView(Button("Dismiss") { state.answer = nil }.buttonStyle(LinkButton())))
-            Text(text).font(T.body).foregroundStyle(P.ink).lineLimit(6).textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            AnswerPreview(text: text, problem: state.answerIsProblem) { state.answer = nil }
+                .id(text).id(state.answerIsProblem)
             HStack(spacing: 8) {
                 Button("Copy") { state.copyAnswer() }.buttonStyle(SecondaryButton())
                 if !state.answerIsProblem {  // an error is for reading, never for typing into an app
@@ -385,5 +386,58 @@ struct PopoverView: View {
         let f = DateFormatter()
         f.dateFormat = "EEE"
         return f.string(from: d)
+    }
+}
+
+/// Only the message expands. The command box already scrolls its activity area.
+private struct AnswerPreview: View {
+    let text: String
+    let problem: Bool
+    let dismiss: () -> Void
+    @ViewState private var truncated = false
+    @ViewState private var expanded = false
+    private static let lines = 6
+
+    var body: some View {
+        let message = Text(text).font(T.body)
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(text: problem ? "What happened" : "Answer", trailing: AnyView(controls))
+            message.foregroundStyle(P.ink)
+                .lineLimit(expanded ? nil : Self.lines)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    if !expanded {
+                        // Measure just one extra line at the actual text width. Counting
+                        // newlines misses wrapping, and the card can change width.
+                        GeometryReader { preview in
+                            let height = preview.size.height
+                            message.lineLimit(Self.lines + 1)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .onGeometryChange(for: Bool.self, of: { $0.size.height > height + 0.5 }) {
+                                    truncated = $0
+                                }
+                                .hidden()
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 12) {
+            if truncated || expanded {
+                Button(expanded ? "Show less" : "Show more") { expanded.toggle() }
+                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                    .accessibilityHint(expanded ? "Show only the first six lines."
+                        : (problem ? "Read the full error message." : "Read the full answer."))
+            }
+            Button("Dismiss", action: dismiss)
+        }
+        .buttonStyle(LinkButton())
+        .fixedSize()
     }
 }
