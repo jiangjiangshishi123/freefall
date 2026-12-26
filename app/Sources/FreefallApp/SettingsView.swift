@@ -184,6 +184,18 @@ struct SettingsView: View {
                         .onSubmit { state.brainSettingsChanged() }
                 }
             }
+            if let match = state.sessionPlannerMatch {
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent("Session planner ID", value: match.rawValue)
+                    if match == .differs {
+                        if let name = state.sessionPlannerDefault {
+                            LabeledContent("Reported model", value: name).textSelection(.enabled)
+                        }
+                        Text("Press Return after editing the model. A model in config.toml or FREEFALL_PROVIDER can take priority on the same service. A separate brain uses its own settings.")
+                            .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
             ModelPicksNote(provider: state.provider, model: state.model)
             ChatGPTPlanRow(state: state)
         }

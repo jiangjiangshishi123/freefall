@@ -592,6 +592,23 @@ final class AppState: ObservableObject {
     /// Mac). A brain the app did not start can use other companies than the
     /// settings say, so the disclosure names these too (public #1250).
     @Published var brainReportsSpecs: [String] = []
+    /// Keep the planner separate. On an older brain the first entry in
+    /// brainReportsSpecs can be a decider or speech service instead.
+    @Published private var sessionPlannerID: String?
+
+    var sessionPlannerMatch: ModelChoice.PlannerMatch? {
+        guard status == .connected, session != nil, brainSession != nil, !firstLook else { return nil }
+        guard let id = sessionPlannerID, !id.isEmpty else { return .notReported }
+        return id == providerSpec ? .matches : .differs
+    }
+
+    /// Only a name from the app's built-in list can appear next to a mismatch.
+    var sessionPlannerDefault: String? {
+        guard sessionPlannerMatch == .differs, let id = sessionPlannerID,
+              let p = BrainLaunch.providers.first(where: { "\($0.vendor):\($0.defaultModel)" == id }) else { return nil }
+        return "\(p.name) / \(p.defaultModel)"
+    }
+
     /// The connected brain's speech-to-text, when it leaves the Mac.
     @Published var brainReportsSpeech: String?
     /// The connected brain runs on this Mac and says no frame or app text
@@ -789,6 +806,7 @@ final class AppState: ObservableObject {
     /// instead of showing as running forever (public #1445).
     func retireUnfinishedTasks() {
         brainSession = nil
+        sessionPlannerID = nil
         var changed = false
         for i in tasks.indices where tasks[i].state == "active" || tasks[i].state == "queued" {
             tasks[i].state = "stopped"
@@ -1048,6 +1066,7 @@ final class AppState: ObservableObject {
                 ? nil : created.stt ?? (reportsJobs ? Disclosure.unknownSpeechSpec : nil)
             self.brainReportsSpecs = [created.provider, created.decider, stt].compactMap { $0 }
             self.brainReportsSpeech = stt
+            self.sessionPlannerID = created.provider?.trimmingCharacters(in: .whitespacesAndNewlines)
             // The brain speaks of its own computer. Only one on this Mac can
             // say that the screen stays here: a remote one receives the frames.
             let brainIsHere = BrainLaunch.localEndpoint(s.config.brainURL.absoluteString) != nil

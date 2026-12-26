@@ -24,6 +24,7 @@ public enum DiagnosticReport {
         public var model: String
         /// "saved", "missing" or "not-needed".
         public var modelKey: String
+        public var plannerMatch: ModelChoice.PlannerMatch?
         public var brain: String
         public var permissions: InputReadiness.Permissions
         public var lastTask: LastTask?
@@ -32,7 +33,8 @@ public enum DiagnosticReport {
 
         public init(appVersion: String, macOS: String, macModel: String, mode: String, captureMode: String,
                     provider: String, model: String, modelKey: String, brain: String,
-                    permissions: InputReadiness.Permissions, lastTask: LastTask? = nil, lastProblem: String? = nil) {
+                    permissions: InputReadiness.Permissions, lastTask: LastTask? = nil, lastProblem: String? = nil,
+                    plannerMatch: ModelChoice.PlannerMatch? = nil) {
             self.appVersion = appVersion
             self.macOS = macOS
             self.macModel = macModel
@@ -41,6 +43,7 @@ public enum DiagnosticReport {
             self.provider = provider
             self.model = model
             self.modelKey = modelKey
+            self.plannerMatch = plannerMatch
             self.brain = brain
             self.permissions = permissions
             self.lastTask = lastTask
@@ -81,7 +84,9 @@ public enum DiagnosticReport {
         out.append("macOS: \(f.macOS)")
         out.append("Mac: \(f.macModel)")
         out.append("Mode: \(f.mode), capture: \(f.captureMode)")
-        out.append("Model: \(clean(f.provider)) / \(clean(f.model)), key: \(f.modelKey)")
+        let label = f.plannerMatch == nil ? "Model" : "Selected model"
+        out.append("\(label): \(clean(f.provider)) / \(clean(f.model)), key: \(f.modelKey)")
+        if let match = f.plannerMatch { out.append("Session planner ID: \(match.rawValue)") }
         out.append("Brain: \(clean(f.brain))")
         let p = f.permissions
         out.append("Screen Recording: preflight \(onOff(p.screenRecording)), frames seen \(yesNo(p.screenFramesSeen))")

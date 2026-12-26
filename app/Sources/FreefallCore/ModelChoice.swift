@@ -5,6 +5,14 @@ import Foundation
 /// never acts; a user who lands on it (or on a provider with no key) must be
 /// told so in plain words, with a one-click way to a model that works.
 public enum ModelChoice {
+    /// Compare identifiers, not destinations or verified model behavior. Never
+    /// echo a server-supplied string in the report or the Settings label.
+    public enum PlannerMatch: String, Sendable {
+        case matches = "Matches Settings"
+        case differs = "Differs from Settings"
+        case notReported = "Not reported"
+    }
+
     /// Shown wherever the Demo model is selected.
     public static let demoNotice =
         "This is the Demo model. It is a scripted demo: it shows a plan and where it would act, but it never clicks or types. Pick a real model to get work done."
