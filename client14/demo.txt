@@ -1,0 +1,27 @@
+Main 97ea463f  |  Both fixtures list vision:8b, accept an alias and reject vision:4b
+$ python repro.py --advice    # Plain doctor, then an explicit text ping, all HTTP mocked
+lmstudio:vision:4b      list-only all good=True  explicit ping HTTP 404 all good=False alias note=False
+lmstudio:vision:8b      list-only all good=True  explicit ping HTTP 200 all good=True  alias note=False
+lmstudio:vision-alias   list-only all good=True  explicit ping HTTP 200 all good=True  alias note=False
+vllm:vision:4b          list-only all good=True  explicit ping HTTP 404 all good=False alias note=False
+vllm:vision:8b          list-only all good=True  explicit ping HTTP 200 all good=True  alias note=False
+vllm:vision-alias       list-only all good=True  explicit ping HTTP 200 all good=True  alias note=False
+$ pytest tests/test_doctor_selected_local.py
+12 failed, 49 passed in 1.56s
+
+PR 32e67701  |  Identify a missing ID and keep a working alias after a text ping
+$ python repro.py --advice    # Plain doctor, then an explicit text ping, all HTTP mocked
+lmstudio:vision:4b      list-only all good=False explicit ping HTTP 404 all good=False alias note=False
+  LM Studio did not list the configured model ID. Check the model ID in LM Studio, including case. An alias may still work. To send a text request, add --ping --ping-spec lmstudio:YOUR_MODEL_ID to this doctor command, replacing YOUR_MODEL_ID first.
+lmstudio:vision:8b      list-only all good=True  explicit ping HTTP 200 all good=True  alias note=False
+lmstudio:vision-alias   list-only all good=False explicit ping HTTP 200 all good=True  alias note=True
+vllm:vision:4b          list-only all good=False explicit ping HTTP 404 all good=False alias note=False
+  vLLM did not list the configured model ID. Check the model name served by vLLM, including case. An alias may still work. To send a text request, add --ping --ping-spec vllm:YOUR_MODEL_ID to this doctor command, replacing YOUR_MODEL_ID first.
+vllm:vision:8b          list-only all good=True  explicit ping HTTP 200 all good=True  alias note=False
+vllm:vision-alias       list-only all good=False explicit ping HTTP 200 all good=True  alias note=True
+$ pytest tests/test_doctor_selected_local.py
+61 passed in 1.54s
+
+After applying the same change with the configuration source report
+$ pytest tests/test_doctor_selected_local.py tests/test_config_sources.py
+82 passed in 1.36s
