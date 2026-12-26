@@ -486,6 +486,29 @@ The model adds its time to first token: 1.2 s median for Gemini 3.1 Flash Lite t
 
 Measured from the end of speech to feedback, the first action and the first answer: [BENCHMARKS.md](BENCHMARKS.md). The benchmark runs offline with no model or network (`make bench-speed`), and the page is rendered from the committed raw runs.
 
+### Export timings from a saved run
+
+Run `freefall timing-csv runs/example.jsonl` with the path of one existing log. It prints
+CSV to stdout without the command text, prompts, replies, error details or model names.
+No file is created. Ordinary `freefall replay` still prints the human-readable transcript.
+
+- Each `timing` record gets a unique `row` in file order. `turn` and `index` may repeat.
+- `segment` counts groups of timing rows separated by session starts, task starts or
+  `run_done` events. `task_index` counts explicit task starts and is blank in older
+  logs without those markers. Both numbers start at one.
+- `mode` comes from the task start. `outcome` comes from the ending in the same group.
+  Unrecognized values are `unknown`. A group without an ending shows `no_end`.
+- `kind` identifies denied, interrupted and skipped repeat rows. Their dispatch, app
+  response, feedback and total cells stay blank. `recorded` alone says nothing about
+  whether an app changed.
+- The `_ms` columns use Freefall's clock calculations to one decimal place. Missing
+  measurements are blank. `line_ms` measures time writing the line and `total_ms`
+  measures the time from the frame to dispatch.
+
+The export checks the whole log before printing. A malformed or cut record, invalid
+clock mark, conflicting task IDs or a changing file stops the export. To bound memory,
+use a regular file of at most 64 MiB with at most 100,000 timing rows.
+
 ## How we test
 
 Every number below comes from a command in this repository, so you can run it and check. A cell reads "not measured yet" until a release run has produced it; we do not fill in numbers by hand.

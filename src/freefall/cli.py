@@ -1581,6 +1581,18 @@ def cmd_replay(args) -> int:
     return 1 if incomplete else 0
 
 
+def cmd_timing_csv(args) -> int:
+    from .timing_csv import TimingExportError, export
+
+    try:
+        text = export(Path(args.file))
+    except TimingExportError as exc:
+        print(f"timing-csv: {exc}", file=sys.stderr)
+        return 1
+    sys.stdout.write(text)
+    return 0
+
+
 # ----------------------------------------------------------------------- bench
 def cmd_bench(args) -> int:
     if args.target == "live" and sys.platform == "win32":
@@ -1750,6 +1762,10 @@ def build_parser() -> argparse.ArgumentParser:
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
     rp.add_argument("run", nargs="?", help="run file or directory (default: latest log in the configured runs_dir)")
     rp.set_defaults(func=cmd_replay)
+
+    tc = sub.add_parser("timing-csv", help="export one log's action timings to stdout without command or reply text")
+    tc.add_argument("file", help="one recorded JSONL file")
+    tc.set_defaults(func=cmd_timing_csv)
 
     b = sub.add_parser("bench", help="measure capture and provider latency, or Live mode vs the planner (bench live)")
     common(b)
