@@ -161,6 +161,12 @@ text provider and defaults for the others. To test just one model, use
 `freefall doctor --ping --ping-spec gemini:YOUR_MODEL_ID`. A ping that returns no text within
 20 tokens is inconclusive about model access and appears as a failed check.
 
+`--ping-spec` requires `--ping`. For example, to send a text ping to a local model,
+replace `YOUR_MODEL_ID` in `freefall doctor --ping --ping-spec ollama:YOUR_MODEL_ID`.
+The report counts replies and failures for the exact selected provider and model.
+If only other models were checked, or none were checked, the report says so.
+No additional request is sent. A successful text ping cannot verify image input.
+
 ## How it works
 
 <p align="center">

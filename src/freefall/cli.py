@@ -867,8 +867,32 @@ def _port_open(host: str, port: int) -> bool:
         return s.connect_ex((host, port)) == 0
 
 
+def _planner_ping_report(provider: str, specs: list[str], failed: list[str]) -> tuple[bool, str]:
+    """Report checks already made. Two servers can share an adapter and a model name."""
+    selected = split_spec(provider)
+    total = sum(split_spec(spec) == selected for spec in specs)
+    if not total:
+        why = "No text pings ran." if not specs else "Only other model specifications were checked."
+        return False, (
+            f"Selected planner had no matching text ping. {why} "
+            "To check one text model, use --ping --ping-spec VENDOR:MODEL with its provider and model ID. "
+            "Provider charges may apply."
+        )
+    failures = sum(split_spec(spec) == selected for spec in failed)
+    return True, (
+        f"Selected planner text pings: {total - failures} answered, {failures} failed. "
+        "A text reply does not verify image support."
+    )
+
+
 def cmd_doctor(args) -> int:
     cfg = _config_from_args(args)
+    if args.ping_spec and not args.ping:
+        print("error: --ping-spec requires --ping. No probes ran. Text pings may incur charges.", file=sys.stderr)
+        return 2
+    if args.ping_spec and any(not spec.strip() for spec in args.ping_spec):
+        print("error: --ping-spec needs a nonblank model specification. No probes ran.", file=sys.stderr)
+        return 2
     print(f"freefall {__version__} doctor\n")
     print_report(f"Permissions of {_host_app()}, the app that runs this terminal (only for freefall run here):")
     perms = _perm_checks()
@@ -978,7 +1002,14 @@ def cmd_doctor(args) -> int:
     for note in doctor_notes(cfg):
         print()
         print_report(f"Note: {note}", rest="  ")
-    if not fixes:
+    matched = True
+    if args.ping:
+        matched, report = _planner_ping_report(cfg.provider, specs, failed_pings)
+        print()
+        print_report(report)
+    if not fixes and not matched:
+        print("\nNo other setup problems found.")
+    elif not fixes:
         print("\n" + all_good_line(has_app, terminal_ready=not terminal_permission_fixes(perms, _host_app())))
     else:
         print(f"\nTo fix ({len(fixes)}):")
@@ -1733,7 +1764,7 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("doctor", help="check permissions, keys and providers")
     common(d)
     d.add_argument("--ping", action="store_true", help="send a tiny request to each provider with a key")
-    d.add_argument("--ping-spec", action="append", help="provider spec to ping (repeatable)")
+    d.add_argument("--ping-spec", action="append", help="with --ping, check only these model specs (repeatable)")
     d.add_argument("--stt", help="check this speech-to-text spec instead of the configured one (e.g. whisper-local)")
     d.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     d.set_defaults(func=cmd_doctor)
