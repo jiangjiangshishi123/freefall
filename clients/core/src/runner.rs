@@ -3,7 +3,7 @@
 //! ```text
 //! freefall-windows [--fake] [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
 //!                  [--mode dry-run|background|guide] [--private NAME] [--seconds N]
-//!                  [--yes] [--show-password-managers]
+//!                  [--yes] [--show-password-managers] [--result-json]
 //! ```
 //!
 //! Password manager windows are blacked out of every frame unless
@@ -26,10 +26,15 @@ use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, DisplayInfo, Mode};
 use crate::session::{ANOTHER_FREEFALL, Client, ClientConfig, UserMonitor};
 use crate::transport::{Transport, WsTransport};
 
+mod task_results;
+use task_results::TaskResults;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Args {
     pub brain: String,
     pub text: Option<String>,
+    /// Write the user's terminal task notes to stdout and diagnostics to stderr.
+    pub result_json: bool,
     pub mode: Mode,
     pub private: Option<String>,
     pub fake: bool,
@@ -46,6 +51,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut a = Args {
         brain: DEFAULT_BRAIN_URL.into(),
         text: None,
+        result_json: false,
         mode: Mode::DryRun,
         private: None,
         fake: false,
@@ -64,6 +70,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
             "--fake" => a.fake = true,
             "--yes" => a.yes = true,
+            "--result-json" => a.result_json = true,
             "--show-password-managers" => a.show_password_managers = true,
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
@@ -87,6 +94,9 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     }
     if a.text.as_ref().is_some_and(|text| text.trim().is_empty()) {
         return Err("--text needs a non-empty request".into());
+    }
+    if a.result_json && a.text.is_none() {
+        return Err("--result-json needs a request".into());
     }
     Ok(a)
 }
@@ -118,12 +128,16 @@ pub const USAGE: &str = "usage: [--fake] [--brain URL] [--text TEXT] [--mode dry
 Without --text, check the brain connection and exit. The default mode is dry-run.
 --fake uses a simulated desktop. It does not select an offline model.";
 
+pub const RESULT_USAGE: &str =
+    "--result-json writes task results to stdout, including potentially sensitive last notes.
+Diagnostics go to stderr. Requires a request. Available on Windows, X11 and --fake.";
+
 /// Handle help and argument errors before opening any desktop backend.
 pub fn cli_args() -> Result<Args, i32> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     parse_args(&args).map_err(|message| {
         if message == USAGE {
-            println!("{message}");
+            println!("{message}\n{RESULT_USAGE}");
             0
         } else {
             eprintln!("{message}");
@@ -247,8 +261,33 @@ pub fn run_with_output(
     client_name: &str,
     a: &Args,
     backends: Backends,
+    hooks: RunHooks,
+    mut output: impl FnMut(String),
+) -> Result<(), String> {
+    if !a.result_json {
+        return run_session(client_name, a, backends, hooks, output, None);
+    }
+    let mut results = TaskResults::default();
+    let status = run_session(
+        client_name,
+        a,
+        backends,
+        hooks,
+        |line| eprintln!("{line}"),
+        Some(&mut results),
+    );
+    // Print only after releasing held input, even if the output pipe is slow.
+    output(results.json(a.mode, a.fake));
+    status
+}
+
+fn run_session(
+    client_name: &str,
+    a: &Args,
+    backends: Backends,
     mut hooks: RunHooks,
     mut output: impl FnMut(String),
+    results: Option<&mut TaskResults>,
 ) -> Result<(), String> {
     // Don't submit a task the client would abandon at once.
     if a.text.is_some() && a.seconds == 0 {
@@ -341,7 +380,11 @@ pub fn run_with_output(
     }
     c.send_text(text)?;
     let start = Instant::now();
-    let outcome = wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed());
+    let budget = Duration::from_secs(a.seconds);
+    let outcome = match results {
+        None => wait_for_task(&mut c, budget, || start.elapsed()),
+        Some(results) => wait_for_updates(&mut c, budget, || start.elapsed(), Some(results)),
+    };
     // Exit: let go of anything the agent still holds (the Drop does it too,
     // for error paths; this one reports what was released).
     let released = c.release_input();
@@ -419,7 +462,16 @@ pub fn log_lines(prefix: &str, log: impl IntoIterator<Item = String>) -> Vec<Str
 fn wait_for_task<T: Transport>(
     c: &mut Client<T>,
     budget: Duration,
+    elapsed: impl FnMut() -> Duration,
+) -> Result<(), String> {
+    wait_for_updates(c, budget, elapsed, None)
+}
+
+fn wait_for_updates<T: Transport>(
+    c: &mut Client<T>,
+    budget: Duration,
     mut elapsed: impl FnMut() -> Duration,
+    mut results: Option<&mut TaskResults>,
 ) -> Result<(), String> {
     let mut last_frame = Duration::ZERO;
     loop {
@@ -434,6 +486,9 @@ fn wait_for_task<T: Transport>(
         let event = c.pump(remaining.min(Duration::from_millis(100)))?;
         if c.stopped() {
             return Ok(()); // Esc twice while a batch ran
+        }
+        if let (Some(r), Some(BrainEvent::TaskUpdated(t))) = (results.as_deref_mut(), &event) {
+            r.observe(t);
         }
         match event {
             Some(BrainEvent::TaskUpdated(t)) => match t.state.as_str() {
@@ -684,6 +739,22 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("freefall-runner-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir.join(consent::FILE)
+    }
+
+    #[test]
+    fn result_json_does_not_answer_a_consent_question() {
+        let (url, brain) = stub_brain(anthropic_brain());
+        let path = consent_file("result-json");
+        let (hooks, asked) = real_hooks(&path, &[None]);
+        let a = parse_args(&s(&["--brain", &url, "--text", "fixture", "--result-json"])).unwrap();
+        let mut output = Vec::new();
+        let err = run_with_output("test", &a, fakes::backends(None).0, hooks, |l| output.push(l)).unwrap_err();
+        assert!(err.starts_with("no screen sent"), "{err}");
+        assert!(asked.borrow()[0].contains("to Anthropic"));
+        assert_eq!(brain.join().unwrap().kinds, [crate::protocol::ev::SESSION_CREATE]);
+        assert!(!path.exists());
+        let doc: serde_json::Value = serde_json::from_str(&output.join("")).unwrap();
+        assert_eq!(doc["tasks"], serde_json::json!([]));
     }
 
     #[test]

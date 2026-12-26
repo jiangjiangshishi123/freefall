@@ -197,12 +197,26 @@ pub fn take_max_width(args: Vec<String>) -> Result<(Vec<String>, Option<u32>), S
     Ok((rest, width))
 }
 
+// The Wayland portal prints picker instructions directly on stdout. Refuse
+// before opening it so no one receives a half-human, half-JSON document.
+fn check_output(result_json: bool, server: display::DisplayServer) -> Result<(), String> {
+    if result_json && server == display::DisplayServer::Wayland {
+        return Err("--result-json needs X11 or --fake on Linux. Omit it to run on Wayland.".into());
+    }
+    Ok(())
+}
+
 /// Run against the brain with the real Linux backends.
 pub fn run_real(a: &Args, mut output: impl FnMut(String)) -> Result<(), String> {
+    check_output(a.result_json, display::detect(&|k| std::env::var(k).ok()))?;
     let real = real_backends(a.mode, a.private.as_deref())?;
     // Plainly, before anything acts: what stops this run, and what is missing.
     for line in real.stops.lines() {
-        output(line);
+        if a.result_json {
+            eprintln!("{line}");
+        } else {
+            output(line);
+        }
     }
     let monitor = require_monitor(a.mode, real.monitor).map_err(|why| with_cause(why, real.monitor_error))?;
     let hooks = RunHooks {
@@ -242,7 +256,7 @@ pub fn main() -> i32 {
     let a = match runner::parse_args(&args) {
         Ok(a) => a,
         Err(e) if e == runner::USAGE => {
-            println!("{e}\n{MAX_WIDTH_USAGE}\n{STOP_USAGE}");
+            println!("{e}\n{}\n{MAX_WIDTH_USAGE}\n{STOP_USAGE}", runner::RESULT_USAGE);
             return 0;
         }
         Err(e) => {
@@ -489,6 +503,14 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn only_real_wayland_cannot_keep_stdout_for_json() {
+        use display::DisplayServer::*;
+        assert!(check_output(true, Wayland).unwrap_err().contains("X11 or --fake"));
+        assert_eq!(check_output(true, X11), Ok(()));
+        assert_eq!(check_output(false, Wayland), Ok(()));
     }
 
     #[test]

@@ -25,6 +25,46 @@ end-to-end tests start the brain with the scripted fake model
 (`scripts/fake_brain.py`, loopback only, no key) when `FREEFALL_PYTHON` points
 at a Python with the brain installed; `make test-clients` sets it.
 
+## Read the last task note as JSON
+
+A planner may put its entire answer in the final task note. Use
+`--result-json` with a request to read the result on stdout. For example,
+with a local `fake:demo` brain and the simulated desktop, run either client
+executable directly.
+
+```sh
+freefall-linux --fake --text "show me a dry run" --result-json
+freefall-windows.exe --fake --text "show me a dry run" --result-json
+```
+
+A script should check the process exit status and read the JSON separately
+from stderr, where the client prints its usual diagnostics, consent prompts
+and `say` replies. Startup errors can occur before any JSON is written.
+An example of the single JSON record follows.
+
+```json
+{"mode":"dry-run","simulated":true,"pending":0,"tasks":[{"task_id":7,"state":"done","last_note":"dry run finished, nothing was sent to your apps"}]}
+```
+
+- Each row is the first `done` or `stopped` update for a user task seen
+  active or queued in this request. The client matches IDs in announcement
+  order and counts those still missing a terminal update in `pending`. It
+  reports what it saw before the usual wait ended. Older brains that omit
+  `origin` produce no rows. The client tracks up to 20 tasks, with integer
+  IDs or nonblank string IDs of up to 128 bytes.
+- Treat `last_note` as sensitive, untrusted text. It can be a question or an
+  intermediate note. Protocol v1 lacks the MCP outcome. Neither `done` nor a
+  note verifies an effect in the app. Dry-run and guide send no input.
+- Missing, blank or oversized notes (over 64 KiB) give `null`. So do
+  `instant:` notes, which can echo the value of a type command. Other notes
+  use the client's usual typed-text redaction. The client never substitutes
+  an earlier note, and it omits titles and note histories.
+- Windows, Linux X11 and `--fake` support this flag. A real Wayland run
+  rejects it before the portal opens because the picker prints to stdout.
+  Omit the flag for the usual terminal interface.
+
+## Try a local brain
+
 Try a client against a local brain, with the fakes:
 
 ```
