@@ -1,0 +1,36 @@
+Main a85dec96 | WAV replay always averages the channels
+Synthetic English, French and Arabic speech from tests/fixtures/voice
+en mono pair samples sent to stub STT [35001]
+en opposite polarity samples sent to stub STT []
+en right only samples sent to stub STT [35001]
+fr mono pair samples sent to stub STT [27084]
+fr opposite polarity samples sent to stub STT []
+fr right only samples sent to stub STT [27084]
+ar mono pair samples sent to stub STT [52011]
+ar opposite polarity samples sent to stub STT []
+ar right only samples sent to stub STT [52011]
+
+$ pytest -q tests/test_wav_channel.py -k only_the_selected_voice  (excerpt)
+E   AssertionError: assert None == 'open notes'
+E   AssertionError: assert 'open notes' is None
+2 failed in 1.12s
+
+PR 97a0acc0 | replay only channel 1 of the same WAV files
+  --voice-channel N     use only channel N of --voice-file (1 is the first channel, default mixes
+                        all channels)
+en mono pair selected channel 1, samples sent to stub STT [35001]
+en opposite polarity selected channel 1, samples sent to stub STT [35001]
+en right only selected channel 1, samples sent to stub STT []
+fr mono pair selected channel 1, samples sent to stub STT [27084]
+fr opposite polarity selected channel 1, samples sent to stub STT [27084]
+fr right only selected channel 1, samples sent to stub STT []
+ar mono pair selected channel 1, samples sent to stub STT [52011]
+ar opposite polarity selected channel 1, samples sent to stub STT [52011]
+ar right only selected channel 1, samples sent to stub STT []
+
+$ pytest -q tests/test_wav_channel.py -k only_the_selected_voice
+..                                                                                           [100%]
+2 passed in 0.96s
+$ pytest -q tests/test_wav_channel.py
+.........................                                                                    [100%]
+25 passed in 1.57s
