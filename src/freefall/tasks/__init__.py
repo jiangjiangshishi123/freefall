@@ -72,27 +72,51 @@ class TaskStore:
     def _row(self, r) -> Task:
         return Task(r[0], r[1], r[2])
 
-    def add(self, title: str, activate: bool = False) -> Task:
+    def _prepare(self, title: str) -> tuple[str, int | None]:
         # The task history outlives the session: no key is stored in it.
         title = redact_value(title)
-        now = time.time()
         # The id first: if asking for it fails, nothing has changed yet, and the
         # active task stays active (public #1178 review: a failed id used to
         # leave the active task queued in an open transaction the next write
         # committed).
         new_id = self.next_id() if self.next_id else None  # None: AUTOINCREMENT
-        status = "queued"
+        return title, new_id
+
+    def add(self, title: str, activate: bool = False) -> Task:
+        title, new_id = self._prepare(title)
         with self.db:  # one transaction: both changes, or neither
-            if activate or self.active() is None:
-                self._deactivate()
-                status = "active"
-            cur = self.db.execute(
-                "INSERT INTO tasks (id, title, status, created, updated) VALUES (?,?,?,?,?)",
-                (new_id, title, status, now, now),
-            )
-            # Titles are the user's requests, stored as asked: a task is re-run
-            # from its title, so it is never scrubbed.
-            self._write_history("task_add", title, cur.lastrowid)
+            return self._insert(title, new_id, activate or self.active() is None)
+
+    def add_many(self, titles: Sequence[str]) -> list[Task]:
+        """Add a whole request in order, including its history, or none of it.
+        Reserve IDs before writing and never rewind the hub's shared sequence."""
+        batch = [self._prepare(title) for title in titles]
+        if not batch:
+            return []
+        # A savepoint also works inside a caller's existing transaction.
+        # Releasing the outermost savepoint commits and can itself fail.
+        self.db.execute("SAVEPOINT task_list")
+        try:
+            idle = self.active() is None
+            tasks = [self._insert(title, key, idle and i == 0) for i, (title, key) in enumerate(batch)]
+            self.db.execute("RELEASE task_list")
+        except BaseException:
+            if self.db.in_transaction:  # SQLite can already have rolled back
+                self.db.execute("ROLLBACK TO task_list")
+                self.db.execute("RELEASE task_list")
+            raise
+        return tasks
+
+    def _insert(self, title: str, new_id: int | None, activate: bool) -> Task:
+        now = time.time()
+        status = "active" if activate else "queued"
+        if activate:
+            self._deactivate()
+        cur = self.db.execute(
+            "INSERT INTO tasks (id, title, status, created, updated) VALUES (?,?,?,?,?)",
+            (new_id, title, status, now, now),
+        )
+        self._write_history("task_add", title, cur.lastrowid)
         return Task(cur.lastrowid, title, status)
 
     def _deactivate(self) -> None:

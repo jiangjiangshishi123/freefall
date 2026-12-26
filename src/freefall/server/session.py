@@ -1494,8 +1494,8 @@ class Session:
         before ended. Returns the first task, with `list`: every task id."""
         self.validate_mode(mode or self.mode)
         self.require_key(provider or self.cfg.provider)
-        entries = [(self.tasks.add(text).id, mode, provider, decider, user) for text in listed.items]
-        ids = [e[0] for e in entries]
+        ids = [t.id for t in self.tasks.add_many(listed.items)]
+        entries = [(tid, mode, provider, decider, user) for tid in ids]
         if user:
             self.user_tasks.update(ids)
         try:
@@ -1539,22 +1539,26 @@ class Session:
                 return await self.start(text, mode, provider, decider, user=user)
             if self.current is None or (running := self.tasks.get(self.current)) is None:
                 raise ValueError("busy, stop the active task first")
-            self.list = (queue.TaskList([running.title]), [(running.id, None, None, None, False)])
-            self.list_job = asyncio.create_task(self.run_list())
-        listed, entries = self.list
+            listed = queue.TaskList([running.title])
+            entries = [(running.id, None, None, None, False)]
+        else:
+            listed, entries = self.list
         if len(entries) + len(more.items) > queue.MAX_ITEMS:
             raise ValueError(f"busy: a task list has at most {queue.MAX_ITEMS} tasks")
         self.validate_mode(mode or self.mode)
+        # Do not change the running list's policy or schedule any follow-up
+        # until every row of this request has been stored.
+        added = self.tasks.add_many(more.items)
         listed.keep_going = listed.keep_going or more.keep_going
-        added = []
-        for item in more.items:
-            t = self.tasks.add(item)
+        for t in added:
             if user:
                 self.user_tasks.add(t.id)
                 self.list_typed.add(t.id)
-            listed.items.append(item)
+            listed.items.append(t.title)
             entries.append((t.id, mode, provider, decider, user))
-            added.append(t)
+        if self.list is None:
+            self.list = (listed, entries)
+            self.list_job = asyncio.create_task(self.run_list())
         log(f"queued {len(added)} task(s) after the running one")
         await self.publish_tasks()
         shown = added[0].id if added else entries[-1][0]
