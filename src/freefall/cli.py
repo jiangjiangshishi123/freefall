@@ -87,7 +87,7 @@ def _apply_key_envs(cfg: Config, pairs: list[str] | None) -> None:
         cfg.set_key_env(vendor.strip().lower(), env.strip())
 
 
-def _config_from_args(args) -> Config:
+def _config_from_args(args, *, sources=None) -> Config:
     overrides = {
         "provider": getattr(args, "provider", None),
         "decider": getattr(args, "decider", None),
@@ -100,6 +100,8 @@ def _config_from_args(args) -> Config:
         "pointer": getattr(args, "pointer", None),
     }
     extra = {"app_provider": args.app_provider} if getattr(args, "app_provider", None) else {}
+    if sources is not None:
+        extra["sources"] = sources
     cfg = load_config(getattr(args, "config", None), overrides, **extra)
     from .audio.languages import normalize_language
 
@@ -682,6 +684,11 @@ def doctor_notes(cfg: Config) -> list[str]:
             f"The safety checker {cfg.decider} has no key, so Freefall uses the offline 'local' checker. "
             f"That works; set {env} for a smarter one."
         )
+    if "provider" in cfg.named and os.environ.get("FREEFALL_PROVIDER") == cfg.provider:
+        notes.append(
+            "FREEFALL_PROVIDER selects the planner in this terminal, even after edits to the file. "
+            "Run freefall doctor --config-sources to see which settings take priority."
+        )
     return notes
 
 
@@ -814,6 +821,21 @@ def _port_open(host: str, port: int) -> bool:
 
 
 def cmd_doctor(args) -> int:
+    if getattr(args, "config_sources", False):
+        from .config_sources import ConfigSources
+
+        if args.ping or args.ping_spec:
+            print("error: --config-sources is offline. Run --ping separately.", file=sys.stderr)
+            return 2
+        sources = ConfigSources()
+        try:
+            _config_from_args(args, sources=sources)
+        except (OSError, ValueError, RuntimeError, SystemExit):
+            # Config and language errors can contain literal paths or values.
+            print("error: could not load settings. Check the config file, environment and flags.", file=sys.stderr)
+            return 2
+        print(sources.report())
+        return 0
     cfg = _config_from_args(args)
     print(f"freefall {__version__} doctor\n")
     print_report(f"Permissions of {_host_app()}, the app that runs this terminal (only for freefall run here):")
@@ -1671,6 +1693,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     d = sub.add_parser("doctor", help="check permissions, keys and providers")
     common(d)
+    d.add_argument(
+        "--config-sources",
+        action="store_true",
+        help="show where model settings come from without values, system checks or network requests",
+    )
     d.add_argument("--ping", action="store_true", help="send a tiny request to each provider with a key")
     d.add_argument("--ping-spec", action="append", help="provider spec to ping (repeatable)")
     d.add_argument("--stt", help="check this speech-to-text spec instead of the configured one (e.g. whisper-local)")

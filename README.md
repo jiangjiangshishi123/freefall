@@ -141,6 +141,14 @@ make demo                     # scripted dry run, no key needed
 make doctor                   # what is missing, and how to fix it, in plain words
 ```
 
+If editing your model settings seems to have no effect, run `freefall doctor --config-sources`
+in the terminal that starts the brain. Pass the same `--config` file if you use one. For example,
+`provider: FREEFALL_PROVIDER (overrides user config)` means the environment wins even when the
+file names the same model. The report shows where planner, speech, Live and other model settings
+come from, including the planner URL source for Ollama, LM Studio, vLLM and OpenAI-compatible
+servers. It hides values and skips device, account and network checks. A running brain, app
+or command with its own overrides may use different settings. Run `--ping` separately.
+
 To test provider access, run `freefall doctor --ping`. This sends a short text request to each
 supported provider with a key and may incur charges. It uses your configured model for a matching
 text provider and defaults for the others. To test just one model, use

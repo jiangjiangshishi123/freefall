@@ -19,8 +19,11 @@ import sys
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
+
+if TYPE_CHECKING:
+    from .config_sources import ConfigSources
 
 # vendor -> env var names tried in order
 DEFAULT_KEY_ENVS: dict[str, list[str]] = {
@@ -125,6 +128,10 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "reasoning_effort",
     }
 )
+
+
+def base_url_env(vendor: str) -> str:
+    return f"FREEFALL_{vendor.upper().replace('-', '_')}_BASE_URL"
 
 
 def _is_loopback(host: str | None) -> bool:
@@ -332,7 +339,7 @@ class Config:
         """The configured URL before check_base_url. Only for callers with a
         stricter check of their own (whisper-local: loopback only, in
         audio/stt.loopback_url)."""
-        env = os.environ.get(f"FREEFALL_{vendor.upper().replace('-', '_')}_BASE_URL")
+        env = os.environ.get(base_url_env(vendor))
         return (env or self.base_urls.get(vendor) or "").rstrip("/")
 
     def ollama_think(self, model: str) -> bool:
@@ -543,6 +550,8 @@ def load_config(
     path: str | Path | None = None,
     overrides: dict[str, Any] | None = None,
     app_provider: str | None = None,
+    *,
+    sources: ConfigSources | None = None,
 ) -> Config:
     """Built-in defaults, then the config files, the environment and
     `overrides`. `app_provider` is the planner the app chose (`serve
@@ -551,8 +560,11 @@ def load_config(
     named: set[str] = set()
     paths = [Path(path).expanduser()] if path is not None else CONFIG_PATHS
     for p in paths:
+        label = "--config" if path is not None else "./freefall.toml" if p == CWD_CONFIG else "user config"
         if not p.is_file():
             if path is None:
+                if sources is not None:
+                    sources.file(label, None)
                 continue
             # An explicit --config that is a directory, a device or a FIFO is
             # not a config file: /dev/zero never ends (MemoryError) and a FIFO
@@ -569,7 +581,10 @@ def load_config(
             data = tomllib.loads(p.read_bytes().decode("utf-8-sig"))
             if path is None and p == CWD_CONFIG:
                 data = _only_adds_exclusions(cfg, _untrusted(data))
-            named |= _apply(cfg, data)
+            applied = _apply(cfg, data)
+            named |= applied
+            if sources is not None:
+                sources.file(label, applied, data)
         except (OSError, ValueError) as exc:
             detail = exc.strerror if isinstance(exc, OSError) else str(exc)
             raise ConfigError(f"cannot read config {p}: {detail}") from exc
@@ -581,14 +596,24 @@ def load_config(
         if raw is not None and not isinstance(getattr(cfg, f.name), dict):
             setattr(cfg, f.name, _coerce(getattr(cfg, f.name), raw, env))
             named.add(f.name)
+            if sources is not None:
+                sources.record([f.name], env)
     for env, name in FREEFALL_ENVS.items():
         if os.environ.get(env):
             setattr(cfg, name, _coerce(getattr(cfg, name), os.environ[env], env))
             named.add(name)
+            if sources is not None:
+                sources.record([name], env)
     if overrides:
-        named |= _apply(cfg, {k: v for k, v in overrides.items() if v is not None})
+        applied = _apply(cfg, {k: v for k, v in overrides.items() if v is not None})
+        named |= applied
+        if sources is not None:
+            sources.record(applied, "flag")
     if app_provider and not (overrides or {}).get("provider"):
+        before = cfg.provider
         _app_provider(cfg, app_provider, "provider" in named)
+        if sources is not None and ("provider" not in named or cfg.provider != before):
+            sources.record(["provider"], "--app-provider")
         named.add("provider")
     cfg.named = frozenset(named)
     # Check the effective value so a valid override can replace a TOML nan or inf.
@@ -677,7 +702,14 @@ def load_config(
     # speech-to-text on it too, unless the user named a hosted one.
     from .safety.egress import keep_local
 
+    decider, stt = cfg.decider, cfg.stt
     cfg.kept_local = keep_local(cfg)
+    if sources is not None:
+        sources.planner_url(cfg.provider)
+        if cfg.decider != decider:
+            sources.record(["decider"], "local planner policy")
+        if cfg.stt != stt:
+            sources.record(["stt"], "local planner policy")
     return cfg
 
 
