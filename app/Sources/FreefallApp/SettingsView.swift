@@ -190,17 +190,15 @@ struct SettingsView: View {
     }
 
     var statusDot: some View {
-        let (text, color): (String, Color) = {
-            switch state.status {
-            case .connected: return ("Connected", P.landed)
-            case .connecting: return ("Connecting", P.hold)
-            case .unreachable: return ("Not reachable", P.cutaway)
-            case .off: return ("Not connected", P.ink3)
-            }
-        }()
+        let color: Color = switch state.status {
+        case .connected: P.landed
+        case .connecting: P.hold
+        case .unreachable: P.cutaway
+        case .off: P.ink3
+        }
         return HStack(spacing: 5) {
             Circle().fill(color).frame(width: 6, height: 6)
-            Text(text).font(T.caption).foregroundStyle(P.ink2)
+            Text(state.status.label).font(T.caption).foregroundStyle(P.ink2)
         }
     }
 
@@ -569,12 +567,34 @@ struct SettingsView: View {
                 }
             }
             Section(header: FormHeader("Something not working?")) {
+                ConnectionStatusCopy(state: state)
                 HStack {
                     Button("Copy a report") { reportNote = state.pasteboard.write(state.diagnosticReport()) ? "Copied" : "Could not copy" }
                     if let reportNote { Text(reportNote).font(T.caption).foregroundStyle(P.ink2) }
                 }
                 Text(DiagnosticReport.contents).font(T.callout).foregroundStyle(P.ink2)
             }
+        }
+    }
+}
+
+/// A short alternative for reporting connection trouble without sharing logs.
+struct ConnectionStatusCopy: View {
+    let state: AppState
+    @ViewState private var note: String?
+    private let contents = "Copies versions, selected mode, session, app-managed process, startup, sharing approval and retry status. No addresses or logs."
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Button("Copy connection status") {
+                    note = state.pasteboard.write(state.connectionStatusText) ? "Copied" : "Could not copy"
+                }
+                .accessibilityHint(contents)
+                .accessibilityValue(note ?? "")
+                if let note { Text(note).font(T.caption).foregroundStyle(P.ink2).accessibilityHidden(true) }
+            }
+            Text(contents).font(T.callout).foregroundStyle(P.ink2)
         }
     }
 }
