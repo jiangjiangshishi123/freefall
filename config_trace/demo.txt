@@ -1,0 +1,40 @@
+Main a85dec96 | edit a valid provider setting from ollama:first to ollama:second
+file only
+  before edit: ollama:first named: ['provider']
+  doctor notes: []
+  after edit: ollama:second
+  doctor notes: []
+file + environment
+  before edit: ollama:first named: ['provider']
+  doctor notes: []
+  after edit: ollama:first
+  doctor notes: []
+
+$ pytest tests/test_config_sources.py -k doctor_explains
+E   assert False
+FAILED tests/test_config_sources.py::test_doctor_explains_why_a_valid_planner_edit_has_no_effect
+1 failed in 2.27s
+
+PR 8aa68d30 | trace the model override, a language flag and an endpoint override
+$ freefall doctor --config-sources --stt-language fr
+Model settings for this terminal (offline, values hidden).
+A running brain or the Mac app can use different settings.
+user config: loaded
+./freefall.toml: absent or not a file
+provider: FREEFALL_PROVIDER (overrides user config)
+decider: local planner policy
+stt: local planner policy
+stt_language: --stt-language (overrides user config)
+live_provider: built-in default
+grounder: built-in default
+pointer: built-in default
+planner base URL: FREEFALL_OLLAMA_BASE_URL (overrides user config)
+To use a file's model, unset FREEFALL_PROVIDER in the environment that starts the brain.
+
+$ pytest tests/test_config_sources.py -k doctor_explains
+.                                                                                               [100%]
+1 passed in 2.22s
+
+$ pytest tests/test_config_sources.py  (warnings treated as errors)
+....................                                                                            [100%]
+20 passed in 2.71s
