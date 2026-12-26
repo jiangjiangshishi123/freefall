@@ -50,6 +50,7 @@ HEADING = re.compile(
 CJK_HEADING = re.compile(r"(?:任务清单|任务列表|任務清單|任務列表|タスク一覧|タスクリスト)\s*[:：]")
 CJK_NUMBER = r"(?:[0-9０-９]{1,2}|[一二三四五六七八九十]{1,2})"
 CJK_ITEM = re.compile(rf"(?:（(?P<wrapped>{CJK_NUMBER})）|(?P<plain>{CJK_NUMBER})[、．.）)])\s*(?P<text>\S.*)")
+CJK_PAIRS = (("“", "”"), ("‘", "’"), ("「", "」"), ("『", "』"), ("《", "》"), ("〈", "〉"), ("(", ")"), ("（", "）"))
 HAN_NUMBERS = {
     label: i
     for i, label in enumerate(
@@ -122,8 +123,7 @@ def _cjk_list(lines: list[str], *, japanese: bool) -> TaskList | None:
         if CJK_DEPENDENCY.search(text) or CJK_REFERENCE.search(text):
             return None
         # A quoted passage spanning several numbered lines stays together.
-        pairs = ("“”", "‘’", "「」", "『』", "《》", "〈〉", "()", "（）")
-        if text.count('"') % 2 or text.count("`") % 2 or any(text.count(a) != text.count(b) for a, b in pairs):
+        if text.count('"') % 2 or text.count("`") % 2 or any(text.count(a) != text.count(b) for a, b in CJK_PAIRS):
             return None
         items.append(text)
     return TaskList(items)

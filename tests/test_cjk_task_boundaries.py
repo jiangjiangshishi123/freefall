@@ -75,3 +75,14 @@ def test_keep_independent_requests_and_balanced_inline_names(heading, first, sec
     text = f"{heading}：\r\n一、{first}\r\n（２）{second}"
     assert queue.split(text) == queue.TaskList([first, second])
     assert queue.from_texts([text]) == queue.TaskList([first, second])
+
+
+@pytest.mark.parametrize("pair", ["“”", "‘’", "「」", "『』", "《》", "〈〉", "()", "（）"])
+def test_each_item_needs_both_sides_of_a_pair(pair):
+    first = f"查找{pair[0]}会议记录{pair[1]}"
+    text = f"任务清单：\n1、{first}\n2、打开日历"
+    assert queue.split(text) == queue.TaskList([first, "打开日历"])
+    for mark in pair:
+        incomplete = text.replace(mark, "")
+        assert queue.split(incomplete) is None
+        assert queue.from_texts([incomplete]) == queue.TaskList([incomplete])
