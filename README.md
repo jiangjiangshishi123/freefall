@@ -239,6 +239,25 @@ freefall run --voice-file hola.wav --stt whisper-local --stt-language es   # voi
 freefall replay runs/                                                  # timing table of the last run
 ```
 
+### Inspect one task from a session log
+
+`freefall run` writes a local JSONL log. For app sessions, start the brain with
+`freefall serve --runs-dir runs` to enable logging. Replay reads one file.
+Giving it a directory selects the most recently modified JSONL file.
+
+```sh
+freefall replay runs/ --list-tasks
+freefall replay runs/ --task-id 42
+freefall replay runs/ --task-index 2
+```
+
+The list shows the position, task ID, mode and recorded status without task
+text or replies. Use a specific filename if a new session may start between
+commands. An ID can recur when a task is reactivated. In that case, choose
+its position with `--task-index` (starting at 1). A selected task without an
+end record shows as incomplete and replay exits 1. Older files without
+`task_start` markers still work with ordinary `freefall replay`.
+
 ### Voice that stays on your Mac
 
 `--stt whisper-local` (in the app: Settings > Voice > "Voice stays on this Mac") turns speech into text on a Whisper server on this Mac. Freefall sends the audio only to a literal loopback address (127.0.0.1 or ::1), never follows a redirect, ignores proxy settings for this call and sends no key. Live mode is refused while it is on, because Live streams the microphone to its model. The text of your request still goes to the model you picked. No model is bundled; install the server once (tested with whisper.cpp v1.9.5, commit `d1be6fde11ac6e0407606b4e42fe72d34add8037`):

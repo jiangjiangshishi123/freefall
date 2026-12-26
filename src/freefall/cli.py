@@ -1179,6 +1179,11 @@ async def _run_async(args, cfg: Config) -> int:
                 # even if a previous command left an unfinished task active.
                 request = tasks.add(text, activate=True)
                 brain.note_task_id = request.id
+                # Match the server's replay boundary without recording the request here.
+                try:
+                    tele.event("task_start", task_id=request.id, mode="live" if live else "dry-run")
+                except OSError:
+                    out("could not record the task start. Replay may be incomplete.")
                 out(f"task {i + 1}/{n}: {text}" if n > 1 else f"task: {text}")
                 if stale:
                     out(f"earlier unfinished tasks with this title closed: {', '.join(f'#{t.id}' for t in stale)}")
@@ -1454,9 +1459,14 @@ def cmd_run(args) -> int:
 
 
 # ---------------------------------------------------------------------- replay
+def _task_number(text: str) -> int:
+    if not text.isascii() or not text.isdecimal() or not 0 < int(text) < 2**63:
+        raise argparse.ArgumentTypeError("expected a positive task number")
+    return int(text)
+
+
 def cmd_replay(args) -> int:
-    from .brain import timing_table
-    from .clock import ActionTiming
+    from .replay import RecordedTask, TaskSelectionError, select_tasks
     from .telemetry import RunRecordError, iter_run
 
     def emit(text: str, *, file: TextIO = sys.stdout) -> None:
@@ -1481,28 +1491,64 @@ def cmd_replay(args) -> int:
             emit(f"no runs in {path}")
             return 1
         path = latest
-    events = []
     incomplete = False
+
+    def records():
+        nonlocal incomplete
+        seen = False
+        try:
+            for event in iter_run(path):
+                seen = True
+                yield event
+        except RunRecordError as exc:
+            if not exc.unterminated or not seen:
+                raise
+            incomplete = True
+            emit(
+                f"warning: {path}: {exc} at the end of the log; showing complete records only",
+                file=sys.stderr,
+            )
+
     try:
-        for event in iter_run(path):
-            events.append(event)
-    except RunRecordError as exc:
-        if not exc.unterminated or not events:
-            emit(f"cannot replay {path}: {exc}", file=sys.stderr)
-            return 1
-        incomplete = True
-        emit(
-            f"warning: {path}: {exc} at the end of the log; showing complete records only",
-            file=sys.stderr,
-        )
+        if args.list_tasks or args.task_id is not None or args.task_index is not None:
+            tasks = select_tasks(records(), args.task_id, args.task_index)
+            for task in tasks:
+                emit(f"{task.heading()} status={task.status}")
+                if task.status == "incomplete":
+                    incomplete = True
+            if args.list_tasks:
+                return int(incomplete)
+            events = tasks[0].events
+        else:
+            events = list(records())
+            emit(f"replay {path}")
+    except (RunRecordError, TaskSelectionError) as exc:
+        emit(f"cannot replay {path}: {exc}", file=sys.stderr)
+        return 1
     except OSError as exc:
         emit(f"cannot replay {path}: {exc.strerror}", file=sys.stderr)
         return 1
-    timings = []
-    emit(f"replay {path}")
+
+    from .brain import timing_table
+    from .clock import ActionTiming
+
+    timings: list[ActionTiming] = []
+    index = 0
+
+    def flush_timings():
+        if timings:
+            emit("\n" + timing_table(timings))
+            timings.clear()
+
     for ev in events:
         kind = ev["type"]
-        if kind == "session":
+        if kind == "task_start":
+            flush_timings()
+            index += 1
+            emit(RecordedTask.start(index, ev).heading())
+        elif kind == "session":
+            if index:
+                flush_timings()
             emit(f"session: provider={ev.get('provider')} decider={ev.get('decider')} live={ev.get('live')}")
         elif kind == "turn":
             emit(f"[{ev['t']:7.3f}] turn {ev['turn']} frame #{ev['frame_seq']}")
@@ -1515,8 +1561,9 @@ def cmd_replay(args) -> int:
             timings.append(ActionTiming(**fields))
         elif kind == "run_done":
             emit(f"[{ev['t']:7.3f}] {ev['status']}: {ev.get('summary', '')}")
-    if timings:
-        emit("\n" + timing_table(timings))
+            if index:
+                flush_timings()
+    flush_timings()
     return 1 if incomplete else 0
 
 
@@ -1688,6 +1735,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
     rp.add_argument("run", nargs="?", default="runs", help="run file or runs/ directory (latest)")
+    selection = rp.add_mutually_exclusive_group()
+    selection.add_argument("--list-tasks", action="store_true", help="list task indices, IDs, modes and statuses only")
+    selection.add_argument("--task-id", type=_task_number, help="show one uniquely recorded task ID")
+    selection.add_argument("--task-index", type=_task_number, help="show one task attempt by position, starting at 1")
     rp.set_defaults(func=cmd_replay)
 
     b = sub.add_parser("bench", help="measure capture and provider latency, or Live mode vs the planner (bench live)")
