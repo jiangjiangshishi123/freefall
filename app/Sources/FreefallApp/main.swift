@@ -408,6 +408,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func show(_ name: String) {
         popover.performClose(nil)
         if let w = windows[name] {
+            if name == "onboarding" {
+                AppWindows.fitOnboarding(w, in: (w.screen ?? NSScreen.main)?.visibleFrame)
+            }
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -437,8 +440,8 @@ enum AppWindows {
                 : OnboardingFlow.resume(saved: state.onboardingResumeStep,
                                         .init(consentCovered: state.disclosureAccepted,
                                               permissionsGranted: PermissionsModel.allGranted))
-            view = AnyView(OnboardingView(state: state, flow: flow, finish: onboardingDone))
-            style.insert(.fullSizeContentView)
+            let page = OnboardingView(state: state, flow: flow, finish: onboardingDone)
+            return onboardingWindow(AnyView(page), in: NSScreen.main?.visibleFrame)
         case "settings":
             view = AnyView(SettingsView(state: state))
             title = "Settings"
@@ -457,16 +460,38 @@ enum AppWindows {
         let w = NSWindow(contentViewController: host)
         w.styleMask = style
         w.title = title
-        if name == "onboarding" {
-            w.titlebarAppearsTransparent = true
-            w.titleVisibility = .hidden
-        }
         if name == "settings" || name == "history" {
             // Quiet chrome like the mock: no visible title, content runs under the bar.
             w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true
         }
         return w
+    }
+
+    static func onboardingWindow(_ page: AnyView, in visibleFrame: NSRect?) -> NSWindow {
+        let host = NSHostingController(rootView: page)
+        // The window owns its size. A longer setup page scrolls in the middle
+        // instead of asking AppKit to grow the window past the Dock.
+        host.sizingOptions = []
+        let w = NSWindow(contentViewController: host)
+        w.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+        w.title = "Freefall"
+        w.titlebarAppearsTransparent = true
+        w.titleVisibility = .hidden
+        fitOnboarding(w, in: visibleFrame)
+        return w
+    }
+
+    /// Use the final title bar style for the content-to-window conversion.
+    /// visibleFrame already excludes the menu bar and Dock.
+    static func fitOnboarding(_ window: NSWindow, in visibleFrame: NSRect?) {
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: OnboardingView.size))
+        frame.origin = window.frame.origin
+        if let area = visibleFrame, area.height > 0 {
+            frame.size.height = min(frame.height, area.height.rounded(.down))
+            frame.origin.y = max(area.minY, min(frame.minY, area.maxY - frame.height))
+        }
+        if frame != window.frame { window.setFrame(frame, display: false) }
     }
 }
 

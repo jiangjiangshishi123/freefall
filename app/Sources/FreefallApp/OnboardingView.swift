@@ -5,7 +5,7 @@ import SwiftUI
 
 /// First run: three steps (Agent, Permissions, Voice), then an optional
 /// practice run. FreefallCore `OnboardingFlow` holds the order and the gates.
-/// 720 x 700, hidden title bar. The agent page and the voice page live in
+/// Up to 720 x 700, hidden title bar. The agent page and the voice page live in
 /// OnboardingAgentStep.swift and OnboardingVoiceStep.swift.
 ///
 /// Gates kept from before: nothing is captured or sent before the disclosure
@@ -64,7 +64,8 @@ struct OnboardingView: View {
                 .id(flow.step)
                 .transition(pageTransition)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.size.width)
+        .frame(minHeight: 0, idealHeight: Self.size.height, maxHeight: Self.size.height)
         .ignoresSafeArea()
         .onAppear {
             perms.poll()
