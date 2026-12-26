@@ -524,6 +524,8 @@ Coordinates are screenshot pixels; the executor maps them to screen points. When
 
 For models that use a 0–1000 grid, Guide scales each point of a pen or marker stroke to the screenshot. It clips the bounds of boxes, highlights, ellipses and eraser marks to the frame. If both ends of a line or arrow land on one pixel, Guide rejects it.
 
+If a long Guide answer ends with a pointer label, you can ask “What did that label say?” When Memory provides context for both questions, the same planner can see an excerpt of its last confirmed reply for your next question within 30 minutes. Guide fits whole sentences and explicit labels into the existing 600-character limit and marks omissions. The excerpt stays out of the run log.
+
 ## What leaves your computer
 
 While Freefall runs, it streams your screen to the model you pick, like other screen agents. The first time, one screen says so before any frame is sent: "Freefall sends your screen, your voice and the text of the app you are using to <provider>, while it is running." You accept it once. While it is connected, the menu bar shows what goes where: "Screen → OpenAI" while it works for you, "Shared with OpenAI when you ask" while idle, and "OpenRouter (Google model)" when a router passes your request on.

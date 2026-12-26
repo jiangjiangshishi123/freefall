@@ -35,6 +35,7 @@ from ..typed_text import remember as remember_typed
 from ..typed_text import scrub as scrub_typed
 from ..elements import ElementStore
 from ..types import Frame
+from .guide import ANSWER_LIMIT, excerpt as guide_excerpt
 
 # The task path: the safety gate's rules, the planner loop, the speech and
 # model HTTP clients, image decoding. A session answers session.created
@@ -193,6 +194,12 @@ def history_hint(history):
         + rows
         + "\n"
         + HISTORY_END
+    )
+
+
+def _guide_hint(history):
+    return "Earlier in this conversation (oldest first):\n" + "\n".join(
+        f"- User asked: {q!r}; you answered: {a}" for q, a in history[-GUIDE_HISTORY:]
     )
 
 
@@ -499,6 +506,8 @@ class Session:
         # HISTORY_TTL_S. In this session only; never in run logs.
         self._history = []  # (brain clock, mode, request, result, from_user)
         self.guide_history = []  # Guide mode: (question, what was said and shown), oldest first
+        self._guide_task = None  # previous direct Guide question, planner and time, never screen text
+        self._guide_prompt = None  # private excerpt only while the next question runs
         self.planning = None  # the Brain of the running task, for draw.event feedback
         self.draw_notes = []  # draw.event feedback that arrived between tasks (next task's hints)
         self.guard_refresh = None
@@ -1088,6 +1097,8 @@ class Session:
                 self.memory = text.strip()
                 if not self.memory:  # Memory turned off or cleared: forget the earlier tasks too
                     self._history.clear()
+                    self._guide_task = None
+                    self._drop_guide_prompt()
                 # The app syncs memory only after it accepted session.created's
                 # companies, and before any request it queued.
                 self.start_warming()
@@ -1287,11 +1298,43 @@ class Session:
             b.hints.append(hint)
             b.private_hints.append(hint)  # like the memory: in the prompt, never in the run log
         if guide and self.guide_history:
-            b.hints.append(
-                "Earlier in this conversation (oldest first):\n"
-                + "\n".join(f"- User asked: {q!r}; you answered: {a}" for q, a in self.guide_history[-GUIDE_HISTORY:])
-            )
+            b.hints.append(_guide_hint(self.guide_history))
         return b
+
+    def _guide_followup(self, b, previous):
+        """Only the same planner can see more of its own previous answer.
+
+        Use the run we already have, never the current element table. Leave
+        the stored history (including its 600-character limit) untouched.
+        """
+        if not self._guide_task or not self.last_planned or not self.guide_history or not self.memory:
+            return
+        last_id, provider, target, when = previous
+        if last_id != self.last_planned[0] or last_id in self.stopped or self.clock.now() - when > HISTORY_TTL_S:
+            return
+        prior = self.last_planned[1]
+        if target != self.target_app or provider != self.cfg.provider or prior.provider.name != b.provider.name:
+            return
+        if getattr(prior.provider, "base_url", None) != getattr(b.provider, "base_url", None):
+            return
+        if shown := guide_excerpt(prior.confirmed, prior.said):
+            rows = self.guide_history.copy()
+            rows[-1] = rows[-1][0], shown
+            original = _guide_hint(self.guide_history)
+            if original not in b.hints:
+                return
+            hint = _guide_hint(rows)
+            b.hints[b.hints.index(original)] = hint
+            b.private_hints.append(hint)
+            self._guide_prompt = hint, original
+
+    def _drop_guide_prompt(self):
+        if self._guide_prompt:
+            b = self.planning
+            hint, original = self._guide_prompt
+            b.hints[b.hints.index(hint)] = original
+            b.private_hints.remove(hint)
+            self._guide_prompt = None
 
     @property
     def history(self):
@@ -1403,6 +1446,9 @@ class Session:
         if carry is not None:
             b.carry_sends(carry)
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
+        previous_guide, self._guide_task = self._guide_task, None
+        if self.mode == "guide" and self.memory and user and key is None and provider is None and not self.closing:
+            self._guide_task = t.id, self.cfg.provider, self.target_app, self.clock.now()
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
         if user:
@@ -1412,7 +1458,7 @@ class Session:
         self.current = t.id
         if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
-        self.job = asyncio.create_task(self.plan(b, t, routine))
+        self.job = asyncio.create_task(self.plan(b, t, routine, previous_guide))
         return self.describe(t)
 
     async def start_list(self, listed, mode=None, provider=None, decider=None, user=False):
@@ -1659,7 +1705,7 @@ class Session:
             await self.label("Listening")
             await self.publish_tasks()
 
-    async def plan(self, b, t, routine=None):
+    async def plan(self, b, t, routine=None, previous_guide=None):
         candidate = None
         try:
             await self.publish_tasks()
@@ -1668,6 +1714,8 @@ class Session:
                 await self.fresh(allow_held=True)
                 self.planning = b
                 try:
+                    if previous_guide:
+                        self._guide_followup(b, previous_guide)
                     if routine is None:
                         result = await b.run(t.title)
                     else:
@@ -1685,13 +1733,14 @@ class Session:
                             b.private_hints.append(hint)
                             result = await b.run(routine.request)
                 finally:
+                    self._drop_guide_prompt()
                     self.planning = None
                     self.last_planned = (t.id, b)  # also when stopped: what it sent was sent
             if self.list is not None and any(e[0] == t.id for e in self.list[1]):
                 self.ends[t.id] = result.status  # read by list_status
             if b.cfg.guide:
                 shown = "; ".join(b.confirmed)
-                self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))
+                self.guide_history.append((t.title[:300], shown[:ANSWER_LIMIT] or "(nothing)"))
                 del self.guide_history[:-GUIDE_HISTORY]
             else:
                 said = " ".join(b.said[-2:])
@@ -1789,6 +1838,7 @@ class Session:
 
     def start_instant(self, text, intent, mode=None, decider=None, user=False):
         """Run an instant command as a task of its own (src/freefall/instant.py)."""
+        self._guide_task = None
         self.mode = mode or self.mode
         t = self.tasks.add(text, activate=True)
         if user:
@@ -2191,6 +2241,8 @@ class Session:
         # A task list must not start its next task while the session closes
         # (the provider warm-up below can take a moment): it reads this.
         self.closing = True
+        self._guide_task = None
+        self._drop_guide_prompt()
         for future in list(self.pending.values()):
             if not future.done():
                 future.set_result(None)
@@ -2261,6 +2313,8 @@ class Session:
             case "set_mode":
                 self.idle()
                 self.validate_mode(args["mode"])
+                if self.mode != args["mode"]:
+                    self._guide_task = None
                 self.mode = args["mode"]
                 return dict(mode=self.mode)
             case "stop":
