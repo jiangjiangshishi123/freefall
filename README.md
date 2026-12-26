@@ -424,7 +424,7 @@ For compact Chinese or Japanese numbering, start with a task-list heading such a
 2、打开日历
 ```
 
-Full-width digits, parenthesized numbers such as `（１）` and numerals such as `一、` also work. For a note or one procedure, introduce the text with its own context, such as `在备忘录中写入：` or `手順：`, to keep it together.
+Full-width digits, parenthesized numbers such as `（１）` and numerals such as `一、` also work. A trailing comma, a quote spanning multiple lines or a reference to the following lines can keep a list together. For a note or one procedure, introduce the text with its own context, such as `在备忘录中写入：` or `手順：`, to keep it together.
 
 ## Use any model
 

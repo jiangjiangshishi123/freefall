@@ -58,10 +58,19 @@ HAN_NUMBERS = {
 }
 # Common links between lines are reasons to keep the original context.
 CJK_DEPENDENCY = re.compile(
-    r"^(?:如果|若|假如|仅当|僅當|只有|除非|否则|否則|然后|然後|再|才|もし|ただし)"
-    r"|[后後](?:再|才|发送|發送|下单|下單|に)|[时時]才|場合|たら|なら|てから"
+    r"^(?:如果|若|假如|仅当|僅當|只有|除非|否则|否則|然后|然後|才|もし|ただし)"
+    r"|[后後]\s*(?:[,，、;；]|$|再|才|请|請|方可|发[送给]|發[送給]|下单|下單|に)"
+    r"|[时時]\s*(?:才|のみ|だけ|[,，、])|的[话話](?:[,，、]|就|才|$)|方可|前(?:请勿|請勿|不要|不得|不能)"
+    r"|場合|たら|なら|れば|てから|までは"
     r"|\b(?:if|unless|when|then|otherwise)\b",
     re.I,
+)
+# A numbered line can introduce the next lines as content, even without
+# a colon. Keep the whole request when an instruction needs that context.
+CJK_REFERENCE = re.compile(
+    r"下列|如下|下記|上記|原样|原樣|上一[行条條项項]|前の行"
+    r"|(?:下面|[后後]面|以下|次の|下の)(?:的|の)?\s*(?:[0-9０-９一二三四五六七八九十两兩]{1,2}\s*)?"
+    r"(?:[行句条條项項段文]|内容|內容|テキスト|リスト|$)"
 )
 
 # The whole line is the switch, and only the switch: "keep going if one
@@ -89,7 +98,7 @@ class TaskList:
     keep_going: bool = False  # the list itself says to go on after a failed or refused task
 
 
-def _cjk_list(lines: list[str]) -> TaskList | None:
+def _cjk_list(lines: list[str], *, japanese: bool) -> TaskList | None:
     """An explicit Chinese or Japanese task list, numbered consecutively from one."""
     if not 2 <= len(lines) <= MAX_ITEMS:
         return None
@@ -104,7 +113,17 @@ def _cjk_list(lines: list[str]) -> TaskList | None:
         index = int(number) if number.isdecimal() else HAN_NUMBERS.get(number)
         text = match["text"]
         # A version number (1.2) or a quoted fragment is not an instruction.
-        if index != expected or not text[0].isalpha() or text.endswith((":", "：")) or CJK_DEPENDENCY.search(text):
+        if index != expected or not text[0].isalpha() or text.endswith((":", "：", ",", "，", "、")):
+            return None
+        # Chinese 再 can join two steps. It also begins ordinary Japanese
+        # words such as 再生リスト (playlist) and 再起動 (restart).
+        if text.startswith("再") and not (japanese and re.search(r"[ぁ-ゖァ-ヺ]", text)):
+            return None
+        if CJK_DEPENDENCY.search(text) or CJK_REFERENCE.search(text):
+            return None
+        # A quoted passage spanning several numbered lines stays together.
+        pairs = ("“”", "‘’", "「」", "『』", "《》", "〈〉", "()", "（）")
+        if text.count('"') % 2 or text.count("`") % 2 or any(text.count(a) != text.count(b) for a, b in pairs):
             return None
         items.append(text)
     return TaskList(items)
@@ -116,7 +135,7 @@ def split(text: str) -> TaskList | None:
     keep_going = False
     lines = [ln for ln in (text or "").splitlines() if ln.strip()]
     if lines and CJK_HEADING.fullmatch(lines[0].strip()):
-        return _cjk_list(lines[1:])
+        return _cjk_list(lines[1:], japanese=lines[0].lstrip().startswith("タスク"))
     for i, line in enumerate(lines):
         if m := ITEM.match(line):
             items.append(m["text"])
