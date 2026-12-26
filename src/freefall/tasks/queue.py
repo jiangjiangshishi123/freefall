@@ -45,6 +45,25 @@ HEADING = re.compile(
     r"(?:\s+(?:in order|one (?:after|by) (?:another|one)|for me))?\s*:\s*$",
     re.I,
 )
+# A compact number such as 1、 or （２） is also common in the contents
+# of a note. Only accept it under a heading that names a list of tasks.
+CJK_HEADING = re.compile(r"(?:任务清单|任务列表|任務清單|任務列表|タスク一覧|タスクリスト)\s*[:：]")
+CJK_NUMBER = r"(?:[0-9０-９]{1,2}|[一二三四五六七八九十]{1,2})"
+CJK_ITEM = re.compile(rf"(?:（(?P<wrapped>{CJK_NUMBER})）|(?P<plain>{CJK_NUMBER})[、．.）)])\s*(?P<text>\S.*)")
+HAN_NUMBERS = {
+    label: i
+    for i, label in enumerate(
+        "一 二 三 四 五 六 七 八 九 十 十一 十二 十三 十四 十五 十六 十七 十八 十九 二十".split(), 1
+    )
+}
+# Common links between lines are reasons to keep the original context.
+CJK_DEPENDENCY = re.compile(
+    r"^(?:如果|若|假如|仅当|僅當|只有|除非|否则|否則|然后|然後|再|才|もし|ただし)"
+    r"|[后後](?:再|才|发送|發送|下单|下單|に)|[时時]才|場合|たら|なら|てから"
+    r"|\b(?:if|unless|when|then|otherwise)\b",
+    re.I,
+)
+
 # The whole line is the switch, and only the switch: "keep going if one
 # fails", "continue even if a task fails", "don't stop on errors". A request
 # such as "continue fixing the errors" is a task.
@@ -70,11 +89,34 @@ class TaskList:
     keep_going: bool = False  # the list itself says to go on after a failed or refused task
 
 
+def _cjk_list(lines: list[str]) -> TaskList | None:
+    """An explicit Chinese or Japanese task list, numbered consecutively from one."""
+    if not 2 <= len(lines) <= MAX_ITEMS:
+        return None
+    items = []
+    for expected, line in enumerate(lines, 1):
+        match = CJK_ITEM.fullmatch(line.strip())
+        if not match:
+            return None
+        number = match["wrapped"] or match["plain"]
+        # int accepts full-width decimal digits. Never normalize the task
+        # itself: a filename or a quoted phrase can depend on its spelling.
+        index = int(number) if number.isdecimal() else HAN_NUMBERS.get(number)
+        text = match["text"]
+        # A version number (1.2) or a quoted fragment is not an instruction.
+        if index != expected or not text[0].isalpha() or text.endswith((":", "：")) or CJK_DEPENDENCY.search(text):
+            return None
+        items.append(text)
+    return TaskList(items)
+
+
 def split(text: str) -> TaskList | None:
     """The tasks of a list request, or None when `text` is one task."""
     items: list[str] = []
     keep_going = False
     lines = [ln for ln in (text or "").splitlines() if ln.strip()]
+    if lines and CJK_HEADING.fullmatch(lines[0].strip()):
+        return _cjk_list(lines[1:])
     for i, line in enumerate(lines):
         if m := ITEM.match(line):
             items.append(m["text"])

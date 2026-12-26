@@ -412,6 +412,20 @@ Tools:
 
 Run `freefall serve` with the app connected and the MCP server drives the app through the same brain. With no app connected, it captures the screen itself and runs in dry-run only.
 
+### Send several tasks in one request
+
+In the app, in one `freefall run --text` value or in `freefall_run_task`, give each independent task its own numbered line. The MCP response includes every task ID in `list`. Each task keeps its own checks and confirmations. Declining a confirmation stops the remaining tasks.
+
+For compact Chinese or Japanese numbering, start with a task-list heading such as `任务清单：`, `任務清單：` or `タスク一覧：`. Number the 2 to 20 items consecutively from 1 and start each instruction with a letter or ideograph.
+
+```text
+任务清单：
+1、打开备忘录
+2、打开日历
+```
+
+Full-width digits, parenthesized numbers such as `（１）` and numerals such as `一、` also work. For a note or one procedure, introduce the text with its own context, such as `在备忘录中写入：` or `手順：`, to keep it together.
+
 ## Use any model
 
 | Provider string | Uses |
