@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import FreefallCore
 import SwiftUI
@@ -101,6 +102,7 @@ import Testing
     ])
     let cloud = speechControls(rows(), hints: true)
     #expect(cloud["Remove Whisper Small"]?.contains("Cloud") == true)
+    #expect(cloud["Remove Whisper Small"]?.contains("when removal succeeds") == true)
     state.voiceLocal = true
     let local = speechControls(rows(), hints: true)
     #expect(local["Remove Whisper Small"]?.contains("local Whisper server") == true)
@@ -117,4 +119,47 @@ import Testing
     let changed = speechControls(rows())
     #expect(changed["Remove Whisper Turbo"] == "In use")
     #expect(changed["Remove Whisper Small"] == "Installed")
+}
+
+/// A failed status command replaces the spinners with the section's Retry action.
+@MainActor @Test func failedSpeechCheckDoesNotLeaveBusyIndicators() async throws {
+    let models = SpeechModels()
+    models.tool = { _ in ("/usr/bin/false", []) }
+    models.refresh()
+    for _ in 0..<200 where models.statusError == nil { try await Task.sleep(for: .milliseconds(10)) }
+    let model = try #require(LocalSpeechModel.all.first)
+    let row = SpeechRecognitionSection(state: onboardingState()).row(model, models: models)
+    #expect(models.statusError != nil)
+    #expect(speechControls(row, role: .busyIndicator).isEmpty)
+}
+
+/// The hint promises a fallback only on success, and only if still selected.
+/// Press the real button with a fake command. No model files are touched.
+@MainActor @Test(arguments: [false, true], [false, true])
+func speechRemovalKeepsTheChoiceOnFailureOrReselection(succeeds: Bool, reselects: Bool) async throws {
+    let model = try #require(LocalSpeechModel.named("whisper:small"))
+    let state = onboardingState()
+    state.brainIsRunning = { false }
+    state.speechModel = model.id
+    var ready = SpeechInstall()
+    ready.status(line: "whisper:small ready")
+    let models = SpeechModels(preview: ready)
+    models.tool = { arguments in
+        if arguments.contains("status") { return ("/usr/bin/printf", ["whisper:small ready\\n"]) }
+        return (succeeds ? "/usr/bin/true" : "/usr/bin/false", [])
+    }
+    let row = SpeechRecognitionSection(state: state).row(model, models: models)
+    let host = NSHostingView(rootView: row.environment(\.accessibilityEnabled, true))
+    host.frame = CGRect(x: 0, y: 0, width: 650, height: 120)
+    host.layoutSubtreeIfNeeded()
+    let controls = (host.accessibilityChildren() ?? []).map { $0 as AnyObject }
+    let remove = try #require(controls.first { $0.accessibilityRole?() == .button })
+    #expect(remove.accessibilityPerformPress?() == true)
+    #expect(state.speechModel == model.id)
+    if reselects { state.speechModel = "whisper:turbo" }
+    for _ in 0..<200 where models.removing != nil { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(models.removing == nil)
+    #expect((models.removalErrors[model.id] == nil) == succeeds)
+    let expected = reselects ? "whisper:turbo" : (succeeds ? "" : model.id)
+    #expect(state.speechModel == expected)
 }
