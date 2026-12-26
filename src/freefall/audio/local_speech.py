@@ -24,9 +24,10 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Iterable
+from typing import TYPE_CHECKING, Callable, Iterable, Iterator
 
 if TYPE_CHECKING:
     import httpx
@@ -453,25 +454,77 @@ class Model:
         return str(self.asr.recognize(wave, sample_rate=RATE, **options)).strip()
 
 
+_FileState = tuple[tuple[int, ...], ...]
+
+
+def _file_state(spec: str) -> _FileState | None:
+    """Cheap cache invalidation for replaced files, independent of content verification."""
+    folder = model_dir(spec)
+    state = []
+    for name in MODELS[spec].files:
+        try:
+            info = (folder / name).stat()
+        except OSError:
+            return None
+        # An atomic replacement can keep the same size and modification time.
+        state.append((info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+    return tuple(state)
+
+
 _model: Model | None = None
+_loaded_files: _FileState | None = None
 _lock = threading.Lock()  # one load, and one utterance at a time
 
 
+@contextmanager
+def _stable_files(spec: str, before: _FileState) -> Iterator[None]:
+    """Discard a load or transcript if another process changed the files under it."""
+    global _model, _loaded_files
+    try:
+        yield
+    except Exception:
+        if _file_state(spec) == before:
+            raise  # unrelated engine failure
+    else:
+        if _file_state(spec) == before:
+            return
+    _model = _loaded_files = None
+    raise LocalSpeechError("Speech model changed. Try again.", f"The files for {spec} changed. Try again.") from None
+
+
 def _run(spec: str, pcm: bytes | None, rate: int = RATE, language_hint: str = "") -> str:
-    global _model
+    global _model, _loaded_files
     with _lock:
+        current = _file_state(spec)
+        if _model is not None and _model.spec == spec and current != _loaded_files:
+            _model = _loaded_files = None
+        if current is None:
+            raise LocalSpeechError(problem(spec) or "Speech model unavailable. Try again.")
         if _model is None or _model.spec != spec:
             if why := problem(spec):
                 raise LocalSpeechError(why)
             _model = None  # free the other one first
-            _model = Model(spec)
-        return _model.transcribe(pcm, rate, language_hint) if pcm is not None else ""
+            with _stable_files(spec, current):
+                _model = Model(spec)
+            _loaded_files = current
+        if pcm is None:
+            return ""
+        with _stable_files(spec, current):
+            return _model.transcribe(pcm, rate, language_hint)
 
 
 def preload(spec: str) -> None:
     """Load the model in the background, so the first request does not wait."""
+
+    def load() -> None:
+        try:
+            _run(spec, None)
+        except LocalSpeechError:
+            # The first request retries and can report the error or fall back.
+            pass
+
     if problem(spec) is None:
-        threading.Thread(target=_run, args=(spec, None), name="speech-model", daemon=True).start()
+        threading.Thread(target=load, name="speech-model", daemon=True).start()
 
 
 class LocalTranscription:
