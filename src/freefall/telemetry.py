@@ -15,7 +15,7 @@ import os
 import time
 import uuid
 from codecs import BOM_UTF8
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -73,30 +73,35 @@ def iter_run(path: str | Path) -> Iterator[dict[str, Any]]:
         # is not a run log. Reported like any other unreadable record.
         raise RunRecordError(0, "not a regular file")
     with path.open("rb") as fh:
-        for lineno, row in enumerate(fh, 1):
-            # Windows PowerShell may prepend a BOM to the file, never to each record.
-            if lineno == 1:
-                row = row.removeprefix(BOM_UTF8)
-            if not row.strip():
-                continue
-            unterminated = not row.endswith(b"\n")
-            # Decode each record separately so a partial UTF-8 sequence at EOF
-            # does not prevent earlier records from being read.
-            try:
-                line = row.decode("utf-8")
-            except UnicodeDecodeError as exc:
-                raise RunRecordError(
-                    lineno,
-                    "invalid UTF-8",
-                    unterminated=unterminated and exc.reason == "unexpected end of data",
-                ) from None
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                raise RunRecordError(lineno, "invalid JSON record", unterminated=unterminated) from None
-            if not isinstance(record, dict) or not isinstance(record.get("type"), str):
-                raise RunRecordError(lineno, "expected an event object with a string type")
-            yield record
+        yield from iter_records(fh)
+
+
+def iter_records(rows: Iterable[bytes]) -> Iterator[dict[str, Any]]:
+    """Decode an open log or a bounded stream of its rows using the same rules."""
+    for lineno, row in enumerate(rows, 1):
+        # Windows PowerShell may prepend a BOM to the file, never to each record.
+        if lineno == 1:
+            row = row.removeprefix(BOM_UTF8)
+        if not row.strip():
+            continue
+        unterminated = not row.endswith(b"\n")
+        # Decode each record separately so a partial UTF-8 sequence at EOF
+        # does not prevent earlier records from being read.
+        try:
+            line = row.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise RunRecordError(
+                lineno,
+                "invalid UTF-8",
+                unterminated=unterminated and exc.reason == "unexpected end of data",
+            ) from None
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            raise RunRecordError(lineno, "invalid JSON record", unterminated=unterminated) from None
+        if not isinstance(record, dict) or not isinstance(record.get("type"), str):
+            raise RunRecordError(lineno, "expected an event object with a string type")
+        yield record
 
 
 def read_run(path: str | Path) -> list[dict[str, Any]]:

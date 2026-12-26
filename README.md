@@ -279,6 +279,30 @@ freefall notes                                                         # list th
 freefall notes remove Mail                                             # or: freefall notes clear
 ```
 
+### Find a previous run
+
+`freefall runs` lists the ten most recently modified Freefall logs in your configured
+`runs_dir`. It prints UTC modification times, file names and event counts. Request text,
+replies, model names and directory paths stay out of the listing.
+
+```bash
+freefall runs runs/ --limit 20
+freefall runs runs/ --json
+freefall replay runs/20261226-110000-abcdef.jsonl
+```
+
+Replace the example file name with one from the list. Replaying that file can show private
+text. Replaying a directory still selects the newest file, even when it is empty.
+
+The index counts `task_start`, `timing` and each recorded `run_done` status independently.
+Older logs may have no start markers. A `read` file parsed successfully, even if no ending
+was recorded. A `partial` file has an unfinished last record and shows counts only for the
+preceding records. Empty, invalid, unreadable or changing files get their own labels.
+
+Use `--limit` from 1 to 100. The index skips links, subfolders and names outside Freefall's
+CLI, app and timing log formats. A log over 16 MiB or a line over 1 MiB is marked `oversize`.
+You can still replay a renamed log by giving its path explicitly.
+
 ## Live mode (preview)
 
 Live mode keeps one realtime multimodal model connected: it hears you continuously, sees the screen as it changes (about one frame per second while you talk, fewer when idle) and acts through tool calls while you are still speaking. It is separate from the `--live` flag, which only turns off dry-run.

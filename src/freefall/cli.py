@@ -1529,11 +1529,18 @@ def cmd_replay(args) -> int:
         emit(f"cannot replay {path}: not a regular file", file=sys.stderr)
         return 1
     if path.is_dir():
-        latest = max(
-            (entry for entry in path.glob("*.jsonl") if entry.is_file()),
-            key=lambda entry: (entry.stat().st_mtime_ns, entry.name),
-            default=None,
-        )
+        try:
+            latest = max(
+                (entry for entry in path.glob("*.jsonl") if entry.is_file()),
+                key=lambda entry: (entry.stat().st_mtime_ns, entry.name),
+                default=None,
+            )
+            if latest is not None and latest.stat().st_size == 0:
+                emit("The newest log is empty. Use freefall runs to find an earlier log.", file=sys.stderr)
+                return 1
+        except OSError:
+            emit("Cannot read the latest log. Use freefall runs to check other logs.", file=sys.stderr)
+            return 1
         if latest is None:
             emit(f"no runs in {path}")
             return 1
@@ -1624,6 +1631,36 @@ def cmd_bench(args) -> int:
         for _ in range(args.provider_n):
             _, message = asyncio.run(_ping(args.provider, cfg))
             print(f"{args.provider}: {message}")
+    return 0
+
+
+# ------------------------------------------------------------------------ runs
+def _run_limit(text: str) -> int:
+    if text.isascii() and text.isdecimal() and len(text) <= 3 and 1 <= int(text) <= 100:
+        return int(text)
+    raise argparse.ArgumentTypeError("use a limit from 1 to 100")
+
+
+def cmd_runs(args) -> int:
+    from dataclasses import asdict
+
+    from .run_index import recent
+
+    try:
+        location = args.directory if args.directory is not None else load_config().runs_dir
+        if not location or not str(location).strip():
+            raise ValueError("empty run directory")
+        rows = recent(Path(location), args.limit)
+    except (OSError, ValueError):
+        print("Cannot read the run directory. Pass an existing folder to freefall runs.", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps([asdict(row) for row in rows], sort_keys=True))
+    elif rows:
+        for row in rows:
+            print(row.line())
+    else:
+        print("No Freefall logs found.")
     return 0
 
 
@@ -1746,6 +1783,14 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--json", action="store_true", help="machine-readable output (for the app's model picker)")
     m.add_argument("--refresh", action="store_true", help="fetch now instead of using the cache (24 h)")
     m.set_defaults(func=cmd_models)
+
+    runs = sub.add_parser("runs", help="list recent local logs and recorded outcomes without request or reply text")
+    runs.add_argument("directory", nargs="?", help="run directory (default: configured runs_dir)")
+    runs.add_argument(
+        "--limit", type=_run_limit, default=10, help="number of recent logs to inspect (1 to 100, default 10)"
+    )
+    runs.add_argument("--json", action="store_true", help="print the same metadata as a JSON array")
+    runs.set_defaults(func=cmd_runs)
 
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
     rp.add_argument("run", nargs="?", help="run file or directory (default: latest log in the configured runs_dir)")
