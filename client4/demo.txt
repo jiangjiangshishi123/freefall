@@ -1,0 +1,21 @@
+Main a85dec96    |   Observe the welcome frame in two fresh Python processes
+$ pytest tests/test_brain_start_imports.py -k key_hint_reaches
+E         {'dispatch_at_send': True} != {'dispatch_at_send': False}
+E         {'dispatch_at_send': True} != {'dispatch_at_send': False}
+FAILED tests/test_brain_start_imports.py::test_the_key_hint_reaches_the_client_before_task_imports[windows]
+FAILED tests/test_brain_start_imports.py::test_the_key_hint_reaches_the_client_before_task_imports[linux]
+2 failed, 7 deselected in 3.95s
+
+$ python issue-repro.py  |  Controlled 5.5 s pause in task loading, 5 s client wait
+freefall-windows 1 error: no session.created from the brain
+freefall-linux 1 error: no session.created from the brain
+
+PR 20c549cf    |   Same tests and Rust binaries. No screen or real input.
+$ pytest tests/test_brain_start_imports.py -k key_hint_reaches
+..                                                                                              [100%]
+2 passed, 7 deselected in 6.57s
+
+$ python issue-repro.py  |  Same 5.5 s pause, same client wait
+freefall-windows 0
+freefall-linux 0
+verified both handshakes. Task modules still load before the first request.

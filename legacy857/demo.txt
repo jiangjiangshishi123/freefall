@@ -1,0 +1,40 @@
+Before | Two Save requests from different layouts should stay unpaired.
+A controlled mix-up changes just one case ID in a second copy.
+Same test file for both revisions, using actual commits of PR 857.
+
+baae4ab1 | Earlier importer
+distinct matched 0 fixed []
+relabeled matched 1 fixed ['4973dca9fea1']
+3 failed in 1.32s
+
+68ad9de4 | Bind each response to its exact request
+distinct matched 0 fixed []
+relabeled rejected: request digest mismatch
+3 passed in 1.17s
+
+Before | f54c0a8d, ordinary synthetic Save layout
+A stub replies with the same marker and two different saved references.
+marker [116, 88] saved reference [116, 88] passed
+marker [116, 88] saved reference [116, 40] passed
+
+PR a0c5339f | Check the saved reference as well as the marker
+marker [116, 88] saved reference [116, 88] passed
+marker [116, 88] saved reference [116, 40] rejected: reference and marker disagree
+
+$ pytest -q tests/test_bench_grounding.py  (combined with a85dec96)
+.......................................................                                         [100%]
+55 passed in 21.93s
+
+After the scorer checks | Real Live.find on synthetic controls
+Main already has the popover improvement from 49a36d7b. PR 857 measures it.
+
+Source        upper first   lower first   changed on reorder
+b015caac        30/60         30/60             0/60
+49a36d7b        60/60         60/60             0/60
+a85dec96        60/60         60/60             0/60
+0078a228        60/60         60/60             0/60
+Main, identical names in one layer: 40 picks / 40
+Main, confusable names in base layouts
+Target below {'wrong_target': 18, 'passed': 2}
+Target above {'passed': 18, 'wrong_target': 2}
+Cases changing outcome or label with position 16 / 20

@@ -1,0 +1,27 @@
+Main a85dec96 | Open the Actions menu and choose Archive
+Check asked before the planner finishes the line?  #3 Actions, #8 Archive
+$ pytest -q tests/test_first_press.py -k new_menu_item
+E   AssertionError: assert ['Proposed action: press #3'] == ['Proposed ac...on: press #8']
+E     Right contains one more item: 'Proposed action: press #8'
+1 failed in 1.37s
+
+$ python scripts/latency_bench.py --baseline main     (two recorded runs)
+Simulated app, 480 ms planner / 177 ms decider, no real models. All times in ms.
+Run    Tasks      Step p50   Step p95    Task p50    First action p50
+ 1     60/60       869.7     1063.3      1733.9          529.0
+ 2     60/60       866.8     1064.8      1724.5          529.0
+
+PR 8724d4bf | Same frame and control. Planner still chooses the line.
+$ pytest -q tests/test_first_press.py -k new_menu_item
+.                                                                                               [100%]
+1 passed in 1.28s
+
+$ python scripts/latency_bench.py --compare main --check   (two recorded runs)
+Simulated app, 480 ms planner / 177 ms decider, no real models. All times in ms.
+Run    Tasks      Step p50   Step p95    Task p50    First action p50
+ 1     60/60       862.2      900.4      1551.5          532.0
+ 2     60/60       861.5      883.6      1549.8          532.0
+
+$ pytest -q tests/test_first_press.py
+.................                                                                               [100%]
+17 passed in 3.80s
