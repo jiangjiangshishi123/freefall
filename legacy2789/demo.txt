@@ -1,0 +1,26 @@
+Main 97ea463f    |    Both --fake executables and a private loopback receiver
+$ python matrix.py   # --provider and --model, separated and equals forms
+freefall-linux --provider=VALUE unknown argument --provider=lmstudio:fixture-private-value
+freefall-linux flag cases 20 hints 0 value echoes 10 literal pairs 4 near misses 4
+freefall-windows --provider=VALUE unknown argument --provider=lmstudio:fixture-private-value
+freefall-windows flag cases 20 hints 0 value echoes 10 literal pairs 4 near misses 4
+$ parser-test   # the PR test function compiled unchanged against each public parser
+test tests::model_options_explain_where_to_select_the_provider ... FAILED
+assertion failed: err.contains("--provider PROVIDER:MODEL")
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+PR 3c6e5b17    |    Exit 2, guidance for selecting the model on the brain
+freefall-linux --provider=VALUE Start the brain with --provider PROVIDER:MODEL to select the model. | Use --brain URL to connect this client to a running brain.
+freefall-linux flag cases 20 hints 20 value echoes 0 literal pairs 4 near misses 4
+freefall-windows --provider=VALUE Start the brain with --provider PROVIDER:MODEL to select the model. | Use --brain URL to connect this client to a running brain.
+freefall-windows flag cases 20 hints 20 value echoes 0 literal pairs 4 near misses 4
+test tests::model_options_explain_where_to_select_the_provider ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+After combining with 97ea463f    |    Temporary tree 67256acd
+freefall-linux --provider=VALUE Start the brain with --provider PROVIDER:MODEL to select the model. | Use --brain URL to connect this client to a running brain.
+freefall-linux flag cases 20 hints 20 value echoes 0 literal pairs 4 near misses 4
+freefall-windows --provider=VALUE Start the brain with --provider PROVIDER:MODEL to select the model. | Use --brain URL to connect this client to a running brain.
+freefall-windows flag cases 20 hints 20 value echoes 0 literal pairs 4 near misses 4
+test tests::model_options_explain_where_to_select_the_provider ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
