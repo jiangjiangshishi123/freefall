@@ -1507,6 +1507,41 @@ def cmd_run(args) -> int:
         return 2
 
 
+def _task_number(text: str) -> int:
+    if text.isascii() and text.isdecimal() and len(text) <= 19 and 0 < int(text) < 2**63:
+        return int(text)
+    raise argparse.ArgumentTypeError("use a positive task ID from freefall tasks")
+
+
+def cmd_tasks(args) -> int:
+    import sqlite3
+
+    from .datadir import TASKS_FILE
+    from .safety.acting import AgentActing
+    from .tasks.pending import close_queued, unfinished
+
+    path = Path(_config_from_args(args).data_dir) / TASKS_FILE
+    try:
+        if args.tasks_cmd == "close":
+            if not close_queued(path, args.id):
+                print(f"Task #{args.id} is not queued. No change.", file=sys.stderr)
+                return 1
+            print(f"Closed queued task #{args.id}. Its history and notes are kept.")
+        else:
+            rows = unfinished(path, titles=getattr(args, "titles", False))
+            if rows:
+                print("\n".join(rows))
+            else:
+                print("No unfinished CLI tasks.")
+    except AgentActing as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    except (OSError, sqlite3.Error) as exc:
+        print(f"Cannot access CLI tasks ({describe_error(exc, with_type=False)}). No change.", file=sys.stderr)
+        return 1
+    return 0
+
+
 # ---------------------------------------------------------------------- replay
 def cmd_replay(args) -> int:
     # Explicit logs remain readable even when the current config is broken.
@@ -1737,6 +1772,15 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--stt", help="check this speech-to-text spec instead of the configured one (e.g. whisper-local)")
     d.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     d.set_defaults(func=cmd_doctor)
+
+    tasks = sub.add_parser("tasks", help="list unfinished CLI requests or close a queued request locally")
+    tasks.add_argument("--config", help="TOML config path used for the run")
+    operations = tasks.add_subparsers(dest="tasks_cmd")
+    ls = operations.add_parser("list", help="show unfinished task IDs and states (the default)")
+    ls.add_argument("--titles", action="store_true", help="also print request titles, which may contain private text")
+    close = operations.add_parser("close", help="remove one queued task from future prompts, keeping its notes")
+    close.add_argument("id", type=_task_number, metavar="ID", help="numeric ID from freefall tasks")
+    tasks.set_defaults(func=cmd_tasks)
 
     m = sub.add_parser("models", help="list a provider's public models (OpenRouter, Vercel AI Gateway); no key is sent")
     m.add_argument("--config", help="TOML config path")
