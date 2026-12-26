@@ -15,6 +15,7 @@ from mcp.types import ImageContent, TextContent
 from starlette.responses import Response
 from pydantic import BaseModel, Field
 
+from ..commands import MAX_ACT_LINES
 from ..config import load_config
 from ..server import Session, socket_path
 
@@ -173,6 +174,10 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         one after another, each checked and confirmed on its own; `list` holds every task_id.
         A failed task stops the list unless a line says "keep going if one fails"; the tasks
         that did not start end "stopped" with a note. While a task runs this refuses as busy."""
+        # Even a rejected call can start a local screen session. Check inputs
+        # that need no desktop context before crossing the bridge.
+        if not text.strip():
+            raise ValueError("empty task: give freefall_run_task nonblank text")
         return await bridge.call("run_task", text=text, mode=mode, provider=provider, decider=decider)
 
     @m.tool()
@@ -197,6 +202,15 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         """Run validated command lines in order through safety in the current mode. Coordinates are
         JPEG pixels. At most 12 lines per call (the shared act cap); a longer batch is refused
         whole and no line runs."""
+        if not lines:
+            raise ValueError("freefall_act needs at least one command")
+        if len(lines) > MAX_ACT_LINES:
+            raise ValueError(f"freefall_act accepts at most {MAX_ACT_LINES} lines per call. No commands ran.")
+        for number, line in enumerate(lines, 1):
+            # A frame and its element table are needed to parse the command
+            # itself. Reject only structurally invalid lines here.
+            if not line.strip() or "\r" in line or "\n" in line:
+                raise ValueError(f"freefall_act line {number} must be one nonblank command without a line break")
         return await bridge.call("act", lines=lines)
 
     @m.tool()
@@ -215,6 +229,8 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
     @m.tool()
     async def freefall_decide(questions: list[Decision]) -> list[dict]:
         """Ask predicate, choice (options) or score (levels) questions about the screen without acting."""
+        if not questions:
+            return []  # An empty result never needs a screen or model.
         return await bridge.call("decide", questions=[q.model_dump() for q in questions])
 
     @m.tool()

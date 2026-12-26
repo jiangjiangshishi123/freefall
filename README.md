@@ -412,6 +412,8 @@ Cursor (`.cursor/mcp.json`):
 { "mcpServers": { "freefall": { "command": "freefall", "args": ["mcp"] } } }
 ```
 
+A blank `freefall_run_task` request or an empty `freefall_act` batch returns an error before the MCP server opens a session. Send one command per line, at most 12 per batch. A blank entry or an embedded line break rejects the entire batch. Passing an empty question list to `freefall_decide` returns an empty result without reading the screen.
+
 Tools:
 
 | Tool | What it does |
