@@ -1329,8 +1329,14 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
         on_final=on_final,
         early=early_enabled(cfg),
     )
-    source = wav_chunks(args.voice_file, realtime=True) if args.voice_file else mic_chunks()
-    out(f"voice: {'file ' + args.voice_file if args.voice_file else 'microphone'} -> VAD -> {stt.name}")
+    channel = getattr(args, "voice_channel", None)
+    if channel is not None:
+        source = wav_chunks(args.voice_file, realtime=True, channel=channel)
+        origin = f"file {args.voice_file} (channel {channel})"
+    else:
+        source = wav_chunks(args.voice_file, realtime=True) if args.voice_file else mic_chunks()
+        origin = f"file {args.voice_file}" if args.voice_file else "microphone"
+    out(f"voice: {origin} -> VAD -> {stt.name}")
 
     async def mic_with_feedback():
         # A microphone has no end of file. Report each kind of final failure
@@ -1399,6 +1405,17 @@ def cmd_run(args) -> int:
     if args.voice_file is not None and not args.voice_file.strip():
         print("error: --voice-file requires a nonblank WAV path", file=sys.stderr)
         return 2
+    if args.voice_channel is not None:
+        from .audio.sources import check_wav_channel
+
+        if not args.voice_file or args.voice:
+            print("error: --voice-channel requires --voice-file without --voice", file=sys.stderr)
+            return 2
+        try:
+            check_wav_channel(args.voice_file, args.voice_channel)
+        except ValueError as exc:
+            print(f"error: --voice-channel: {exc}", file=sys.stderr)
+            return 2
     if args.voice or args.voice_file:
         from .audio import local_speech
 
@@ -1649,6 +1666,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     r.add_argument("--voice", action="store_true", help="listen on the microphone")
     r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
+    r.add_argument(
+        "--voice-channel",
+        type=int,
+        metavar="N",
+        help="use only channel N of --voice-file (1 is the first channel, default mixes all channels)",
+    )
     r.add_argument(
         "--stt",
         help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe, deepseek:asr, or parakeet:v3 or "

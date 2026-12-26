@@ -14,14 +14,35 @@ from typing import AsyncIterator
 CHUNK_MS = 30
 
 
-def read_wav(path: str | Path) -> tuple[bytes, int]:
-    """Return (mono PCM16LE bytes, sample_rate). Reject incomplete frames before transcription."""
+def _check_header(w: wave.Wave_read, channel: int | None) -> None:
+    if w.getsampwidth() != 2:
+        raise ValueError("only 16-bit PCM WAV is supported")
+    if w.getframerate() <= 0:
+        raise ValueError("WAV sample rate must be positive")
+    if channel is not None and (type(channel) is not int or not 1 <= channel <= w.getnchannels()):
+        raise ValueError(f"choose a channel from 1 to {w.getnchannels()} for this WAV")
+
+
+def _voice_path(path: str | Path) -> str | Path:
+    # PowerShell can pass ~ through to --voice-file. Keep explicit ./~/ paths literal.
+    return Path(path).expanduser() if str(path).startswith(("~/", "~" + os.sep)) else path
+
+
+def check_wav_channel(path: str | Path, channel: int) -> None:
+    """Check the choice before starting a CLI session. Recheck at playback if the file changed."""
+    try:
+        with wave.open(str(_voice_path(path)), "rb") as w:
+            _check_header(w, channel)
+    except (OSError, EOFError, wave.Error, RuntimeError) as exc:
+        # wave can raise RuntimeError while skipping a chunk past the RIFF boundary.
+        raise ValueError("cannot read the WAV header. Check --voice-file") from exc
+
+
+def read_wav(path: str | Path, *, channel: int | None = None) -> tuple[bytes, int]:
+    """Return mono PCM16 and its rate. Select one channel (1-based) or mix them all."""
     with wave.open(str(path), "rb") as w:
-        if w.getsampwidth() != 2:
-            raise ValueError("only 16-bit PCM WAV is supported")
+        _check_header(w, channel)
         rate = w.getframerate()
-        if rate <= 0:
-            raise ValueError("WAV sample rate must be positive")
         ch = w.getnchannels()
         frames = w.getnframes()
         data = w.readframes(frames)
@@ -32,6 +53,8 @@ def read_wav(path: str | Path) -> tuple[bytes, int]:
             raise ValueError("truncated PCM WAV: incomplete final frame")
     if ch == 1:
         return data, rate
+    if channel is not None:
+        return memoryview(data).cast("h")[channel - 1 :: ch].tobytes(), rate
     samples = array.array("h")
     samples.frombytes(data)
     mono = array.array("h", (sum(samples[i : i + ch]) // ch for i in range(0, len(samples), ch)))
@@ -80,12 +103,11 @@ def resample(pcm: bytes, src: int, dst: int) -> bytes:
 
 
 async def wav_chunks(
-    path: str | Path, realtime: bool = True, chunk_ms: int = CHUNK_MS
+    path: str | Path, realtime: bool = True, chunk_ms: int = CHUNK_MS, *, channel: int | None = None
 ) -> AsyncIterator[tuple[bytes, int]]:
-    # PowerShell can pass ~ through to --voice-file. Keep explicit ./~/ paths literal.
-    source = Path(path).expanduser() if str(path).startswith(("~/", "~" + os.sep)) else path
+    source = _voice_path(path)
     try:
-        pcm, rate = read_wav(source)
+        pcm, rate = read_wav(source, channel=channel)
     except OSError as exc:
         # Keep the user's spelling in errors so a profile name cannot break redirected output.
         if exc.filename == str(source):
