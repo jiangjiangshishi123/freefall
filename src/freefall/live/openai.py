@@ -13,6 +13,7 @@ import asyncio
 import base64
 import json
 import ssl
+import time
 from collections import deque
 from typing import Any, AsyncIterator, Sequence
 from urllib.parse import urlencode
@@ -25,6 +26,7 @@ from ..config import ws_proxy
 from ..providers.base import ProviderError
 from ..types import Frame, ToolSpec
 from .base import LiveEvent, Usage
+from .echo import PlaybackMatch
 
 
 def usage_from(u: dict[str, Any]) -> Usage:
@@ -82,7 +84,7 @@ class OpenAIRealtimeBackend:
         self._seq = 0
         self.frames_sent = 0
         self.reconnects = 0
-        self._last_audio = 0
+        self._playback = PlaybackMatch() if speak and self.vendor == "openai" else None
 
     def url(self) -> str:
         return self.base_url.replace("https://", "wss://", 1) + "/realtime?" + urlencode({"model": self.model})
@@ -97,6 +99,10 @@ class OpenAIRealtimeBackend:
                 "interrupt_response": True,
             },
         }
+        if self.speak:
+            # The server's own speech threshold (0.5) is kept: a higher one
+            # also misses a soft "stop" said over the reply.
+            audio_in["noise_reduction"] = {"type": "far_field"}
         if self.transcribe:
             audio_in["transcription"] = {"model": self.transcribe}
         session: dict[str, Any] = {
@@ -136,9 +142,10 @@ class OpenAIRealtimeBackend:
     async def send_audio(self, pcm: bytes, rate: int) -> None:
         from .base import resample_pcm16
 
-        await self._send(
-            {"type": "input_audio_buffer.append", "audio": base64.b64encode(resample_pcm16(pcm, rate, 24000)).decode()}
-        )
+        audio = resample_pcm16(pcm, rate, 24000)
+        if self._playback is not None:
+            audio = self._playback.filter(audio, time.monotonic())
+        await self._send({"type": "input_audio_buffer.append", "audio": base64.b64encode(audio).decode()})
 
     def image_content(self, frame: Frame) -> dict:
         return {"type": "input_image", "image_url": f"data:{frame.mime};base64,{frame.b64()}"}
@@ -187,7 +194,9 @@ class OpenAIRealtimeBackend:
                 "item": {"type": "function_call_output", "call_id": call_id, "output": json.dumps(result)},
             }
         )
-        await self._send({"type": "response.create"})
+        # A stopped tool must not start another spoken turn during teardown.
+        if result.get("cancelled") is not True:
+            await self._send({"type": "response.create"})
 
     async def events(self) -> AsyncIterator[LiveEvent]:
         # One current caption, even when an earlier transcription finishes
@@ -201,25 +210,32 @@ class OpenAIRealtimeBackend:
                 yield LiveEvent("closed")
                 return
             kind = ev.get("type", "")
-            if self.vendor == "openai":
+            if self.vendor == "openai" and kind in (
+                "input_audio_buffer.speech_started",
+                "input_audio_buffer.committed",
+            ):
                 item = ev.get("item_id")
-                if kind in ("input_audio_buffer.speech_started", "input_audio_buffer.committed"):
-                    if isinstance(item, str) and item and item not in speech_items:
-                        speech_items.append(item)
-                elif kind in (
-                    "conversation.item.input_audio_transcription.delta",
-                    "conversation.item.input_audio_transcription.completed",
-                ):
-                    if speech_items and item != speech_items[-1] and item in speech_items:
-                        continue
+                if isinstance(item, str) and item and item not in speech_items:
+                    speech_items.append(item)
             if kind in ("response.output_text.delta", "response.output_audio_transcript.delta"):
                 yield LiveEvent("transcript_out", text=ev.get("delta", ""))
             elif kind == "response.output_audio.delta":
-                yield LiveEvent("audio_out", audio=base64.b64decode(ev.get("delta", "")))
-            elif kind == "conversation.item.input_audio_transcription.delta":
-                yield LiveEvent("transcript_in", text=ev.get("delta", ""))
-            elif kind == "conversation.item.input_audio_transcription.completed":
-                yield LiveEvent("transcript_in", text=ev.get("transcript", ""), final=True)
+                audio = base64.b64decode(ev.get("delta", ""))
+                if self._playback is not None:
+                    self._playback.append(audio, time.monotonic())
+                yield LiveEvent("audio_out", audio=audio)
+            elif kind in (
+                "conversation.item.input_audio_transcription.delta",
+                "conversation.item.input_audio_transcription.completed",
+            ):
+                item = ev.get("item_id")
+                final = kind.endswith(".completed")
+                text = ev.get("transcript" if final else "delta", "")
+                # Keep every original event for echo matching. Only the
+                # displayed caption belongs to the most recent utterance.
+                older = bool(speech_items) and item != speech_items[-1] and item in speech_items
+                args = {"preserve_caption": True} if older else {}
+                yield LiveEvent("transcript_in", text=text, final=final, args=args)
             elif kind == "input_audio_buffer.speech_started":
                 yield LiveEvent("activity", active=True)
             elif kind == "input_audio_buffer.speech_stopped":
@@ -238,6 +254,8 @@ class OpenAIRealtimeBackend:
             elif kind == "response.done":
                 resp = ev.get("response") or {}
                 if resp.get("status") == "cancelled":
+                    if self._playback is not None:
+                        self._playback.clear()
                     yield LiveEvent("interrupted")
                 if resp.get("usage"):
                     yield LiveEvent("usage", usage=usage_from(resp["usage"]))
@@ -247,6 +265,8 @@ class OpenAIRealtimeBackend:
                 yield LiveEvent("error", text=str(err.get("code") or err.get("message") or "error"))
 
     async def close(self) -> None:
+        if self._playback is not None:
+            self._playback.clear()
         cm, self._cm, self._ws = self._cm, None, None
         if cm is not None:
             try:
