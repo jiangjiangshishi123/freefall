@@ -1,0 +1,43 @@
+Main a85dec96    |    Linux + Windows binaries on macOS, synthetic data only
+$ cargo test ... --test help --test brain_platform    (two stdin regressions)
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.43s
+unknown argument --text-stdin
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.59s
+error: 2 targets failed:
+
+PR 8e387a3f     |    same tests, fake desktops, Python demo brain on loopback
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.43s
+
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 1.00s
+
+
+$ cargo test -p freefall-client-core --lib stdin
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.00s
+
+
+$ python demo.py    |   WebSocket stub counts and compares every request
+1158 bytes = quotes, Unicode, CRLF, 1120 ASCII letters and a trailing backslash
+Test with a loopback WebSocket stub and synthetic data only
+freefall-linux
+ argv  input=1158 bytes in_argv=True exit=0 received=1 exact=True
+ argv  input=1048576 bytes in_argv=True 7 Argument list too long
+ bare  input=1158 bytes in_argv=False exit=0 received=0 exact=False
+ stdin input=1158 bytes in_argv=False exit=0 received=1 exact=True
+ stdin input=1048576 bytes in_argv=False exit=0 received=1 exact=True
+ stdin input=1048577 bytes in_argv=False exit=2 received=0 exact=False --text-stdin accepts up to 1 MiB
+freefall-windows
+ argv  input=1158 bytes in_argv=True exit=0 received=1 exact=True
+ argv  input=1048576 bytes in_argv=True 7 Argument list too long
+ bare  input=1158 bytes in_argv=False exit=0 received=0 exact=False
+ stdin input=1158 bytes in_argv=False exit=0 received=1 exact=True
+ stdin input=1048576 bytes in_argv=False exit=0 received=1 exact=True
+ stdin input=1048577 bytes in_argv=False exit=2 received=0 exact=False --text-stdin accepts up to 1 MiB

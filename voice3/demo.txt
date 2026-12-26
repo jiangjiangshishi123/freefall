@@ -1,0 +1,31 @@
+Main a85dec96 | run --voice keeps listening
+Offline synthetic stream. Markers 8 and 16 identify two separate speech segments.
+The boolean is true if the Python source has closed before the STT call.
+
+first request open calendar
+source chunks consumed 60
+STT calls (track marker, source closed) [(8, False), (16, False)]
+final transcripts ['open calendar', 'open mail']
+
+First-request regression on both synthetic sources (pytest excerpt)
+E   assert [(8, False), (16, False)] == [(8, True)]
+E   assert [(8, False), (16, False)] == [(8, True)]
+FAILED tests/test_voice_once.py::test_first_request_closes_the_source_before_transcription[microphone-stub]
+FAILED tests/test_voice_once.py::test_first_request_closes_the_source_before_transcription[file-stub]
+2 failed in 0.29s
+
+PR 70ed7441 | run --voice --voice-once
+  --voice-once          with --voice or --voice-file, close the audio source after the first
+                        utterance and transcribe only that
+
+first request open calendar
+source chunks consumed 27
+STT calls (track marker, source closed) [(8, True)]
+final transcripts ['open calendar']
+
+Same tests on both synthetic sources
+..                                                                                       [100%]
+2 passed in 0.31s
+$ pytest -q tests/test_voice_once.py
+..................                                                                       [100%]
+18 passed in 0.80s
