@@ -25,7 +25,7 @@ from ..platforms import PLATFORMS, resolve_platform  # `platform` in session.cre
 from ..capture.ring import FrameRing
 from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
-from ..decide import Question, get_decider
+from ..decide import DECIDERS, Question, get_decider
 from ..providers import get_provider
 from ..redact import describe_error, error_text, redact, redact_value
 from ..safety.acting import AgentActing, LockUnavailable
@@ -2326,9 +2326,24 @@ class Session:
                     await self.connecting
             await self.stop(False, wait=SHUTDOWN_CLOSE_WAIT_S if getattr(self, "shutting_down", False) else None)
 
+    def _screen_questions(self, rows):
+        """MCP supplies images alone. With no text, the local heuristic
+        would pick the first option regardless of the actual frame."""
+        questions = [Question(**row) for row in rows]
+        if questions and DECIDERS.get(split_spec(self.cfg.decider)[0]) == "local":
+            raise ValueError(
+                "The local decider reads text only and cannot answer screen questions. "
+                "Use freefall_observe to inspect the frame or configure a decider that accepts images."
+            )
+        return questions
+
     async def call(self, op, **args):
         if self.local and op == "run_task":
             self.validate_mode(args.get("mode") or self.mode)
+        questions = None
+        if self.local and op == "decide" and not self.capture:
+            # A first, unsupported question need not open the desktop.
+            questions = self._screen_questions(args["questions"])
         if self.local and op in ("observe", "run_task", "act", "decide") and not self.capture:
             from ..capture.backends import make_backend
             from ..capture.capturer import Capturer
@@ -2421,8 +2436,10 @@ class Session:
                     await self.label("Thinking")
                 try:
                     await self.fresh()
+                    if questions is None:
+                        questions = self._screen_questions(args["questions"])
                     answers = await get_decider(self.cfg.decider, self.cfg).decide(
-                        [Question(**q) for q in args["questions"]],
+                        questions,
                         images=self.ring.latest(),
                     )
                 finally:

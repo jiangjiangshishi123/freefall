@@ -214,7 +214,9 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
 
     @m.tool()
     async def freefall_decide(questions: list[Decision]) -> list[dict]:
-        """Ask predicate, choice (options) or score (levels) questions about the screen without acting."""
+        """Ask predicate, choice (options) or score (levels) questions about the screen without acting.
+        Requires an image-capable decider. With the local text checker, use freefall_observe to inspect
+        the frame yourself."""
         return await bridge.call("decide", questions=[q.model_dump() for q in questions])
 
     @m.tool()
