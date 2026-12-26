@@ -1,0 +1,27 @@
+freefall run --voice-file phrase.wav --stt deepseek:asr
+Real file pipeline, 200 ms of synthetic tone and a strict mock service. No live requests.
+
+Main 97ea463f | 11025 and 96000 Hz fall outside the documented WAV rates
+
+input 11025 sent (rate, mock status, seconds) [(11025, 400, 0.2)] task None decisions 0
+input 44100 sent (rate, mock status, seconds) [(44100, 200, 0.2)] task ouvrir les notes decisions 1
+input 96000 sent (rate, mock status, seconds) [(96000, 400, 0.2)] task None decisions 0
+
+File pipeline and high-frequency rejection tests
+E   freefall.audio.voice.TranscriptionFailed: deepseek:asr could not transcribe 1 utterance (HTTP 400)
+4 failed, 1 passed in 1.35s
+
+PR 83964e96 | Convert incompatible rates locally. Keep supported audio unchanged.
+
+input 11025 sent (rate, mock status, seconds) [(16000, 200, 0.2)] task ouvrir les notes decisions 1
+input 44100 sent (rate, mock status, seconds) [(44100, 200, 0.2)] task ouvrir les notes decisions 1
+input 96000 sent (rate, mock status, seconds) [(16000, 200, 0.2)] task ouvrir les notes decisions 1
+
+File pipeline and high-frequency rejection tests
+5 passed in 1.14s
+
+Filter check | Ordinary sample selection and converted WAV on a 96 kHz input
+source_Hz tone_Hz ordinary_resample_RMS adapter_WAV_RMS
+96000 1000 8491.48 8493.63
+96000 15000 8491.48 36.10
+The mock supplies the French text. RMS measures the resulting audio signal only.
