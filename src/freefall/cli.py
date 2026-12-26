@@ -1309,11 +1309,12 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
             f"No key for speech to text {stt.name}, so nothing was recorded. Set "
             f"{KEY_ENV_FOR.get(vendor, 'an API key for ' + vendor)}, pick another --stt, or run freefall doctor."
         )
+    once = getattr(args, "voice_once", False)
     first: asyncio.Future = asyncio.get_running_loop().create_future()
 
     def on_intent(text: str) -> None:
         out(f"voice intent: {text!r}")
-        brain.task_from_partial = True
+        brain.task_from_partial = not once
         if not first.done():
             first.set_result(text)
 
@@ -1352,8 +1353,15 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
 
     async def run_pipe() -> None:
         try:
-            async with aclosing(source):
-                await pipe.run(source if args.voice_file else mic_with_feedback())
+            if once:
+                out("voice: listening for one utterance. No partial transcriptions or follow-ups.")
+                switch = getattr(brain, "killswitch", None)
+                await pipe.run_once(
+                    source, stopped=lambda: first.cancelled() or (switch is not None and switch.stopped)
+                )
+            else:
+                async with aclosing(source):
+                    await pipe.run(source if args.voice_file else mic_with_feedback())
         except asyncio.CancelledError:
             first.cancel()
             raise
@@ -1394,6 +1402,9 @@ def cmd_run(args) -> int:
     # Output is often kept (a redirect, a terminal's scrollback file): a typed
     # value prints as its length and kind only, like in the run log.
     scrub_console()
+    if args.voice_once and not (args.voice or args.voice_file):
+        print("error: --voice-once requires --voice or --voice-file", file=sys.stderr)
+        return 2
     cfg = _config_from_args(args)
     # A blank path is falsy below and would quietly fall back to the mic or --text.
     if args.voice_file is not None and not args.voice_file.strip():
@@ -1655,6 +1666,11 @@ def build_parser() -> argparse.ArgumentParser:
         f"whisper-local to keep the audio on {THIS_COMPUTER} (setup: the README section Voice that stays on your Mac)",
     )
     r.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
+    r.add_argument(
+        "--voice-once",
+        action="store_true",
+        help="with --voice or --voice-file, close the audio source after the first utterance and transcribe only that",
+    )
     mode = r.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", default=True, help="print commands, inject nothing (default)")
     mode.add_argument("--live", action="store_true", help="inject real input")

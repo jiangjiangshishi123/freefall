@@ -13,8 +13,9 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from contextlib import aclosing
 from dataclasses import dataclass, field
-from typing import AsyncIterator, Awaitable, Callable
+from typing import AsyncGenerator, AsyncIterator, Awaitable, Callable
 
 from ..decide import base as dq
 from ..decide.base import Decider
@@ -72,6 +73,36 @@ def stt_failure_reason(exc: BaseException) -> str:
     return type(exc).__name__
 
 
+async def _first_utterance(
+    chunks: AsyncIterator[tuple[bytes, int]], stopped: Callable[[], bool]
+) -> tuple[bytes, int] | None:
+    """Keep the VAD's normal onset, pre-roll and pause. A cancelled source never flushes."""
+    vad = None
+    utterance = None
+    async for pcm, rate in chunks:
+        if stopped():
+            return None  # a stop is never the end of a spoken command
+        if vad is None:
+            vad = EnergyVAD(rate=rate)
+        for event in vad.feed(pcm, emit_speech=False):
+            if event.kind == "end":
+                utterance = event
+                break
+        if utterance is not None:
+            break
+    if vad is None:
+        return None
+    if utterance is None:
+        utterance = next(iter(vad.flush()), None)
+    if utterance is None:
+        return None
+    # Continuous listening can carry on after a forced split. In single-request
+    # mode the missing tail could change the request.
+    if len(utterance.pcm) >= 2 * vad.rate * vad.max_utterance_s:
+        raise ValueError("voice request reached the recording limit. Try a shorter request")
+    return utterance.pcm, vad.rate
+
+
 @dataclass
 class VoicePipeline:
     stt: STT
@@ -112,6 +143,20 @@ class VoicePipeline:
         r = cb(text)
         if asyncio.iscoroutine(r):
             await r
+
+    async def run_once(
+        self, chunks: AsyncGenerator[tuple[bytes, int], None], *, stopped: Callable[[], bool] = lambda: False
+    ) -> list[VoiceEvent]:
+        """Close the source before sharing one utterance, even if the decision fails."""
+        start = time.monotonic()
+        self.had_final_decision_failure = False
+        self._fired = False
+        async with aclosing(chunks):
+            first = await _first_utterance(chunks, stopped)
+        if first is not None and not stopped():
+            pcm, rate = first
+            await self._final(pcm, rate, start, stopped=stopped)
+        return self.events
 
     async def run(self, chunks: AsyncIterator[tuple[bytes, int]]) -> list[VoiceEvent]:
         start = time.monotonic()
@@ -214,7 +259,15 @@ class VoicePipeline:
             if early is not None:
                 early.cancel()
 
-    async def _final(self, pcm: bytes, rate: int, start: float, early: EarlyTranscriber | None = None) -> None:
+    async def _final(
+        self,
+        pcm: bytes,
+        rate: int,
+        start: float,
+        early: EarlyTranscriber | None = None,
+        *,
+        stopped: Callable[[], bool] | None = None,
+    ) -> None:
         t0 = time.perf_counter()
         try:
             text = await early.take() if early is not None else None
@@ -227,10 +280,12 @@ class VoicePipeline:
             self.events.append(VoiceEvent("stt_error", reason, time.monotonic() - start))
             return
         stt_ms = (time.perf_counter() - t0) * 1000
-        if not text:
+        if not text or (stopped and stopped()):
             return
         fired = self._fired
         p, dms = (1.0, 0.0) if fired else await self._addressed(text)
+        if stopped and stopped():
+            return
         # p is None only when a configured decider failed or gave no answer:
         # fail closed, so speech nobody judged as addressed never starts a task.
         if p is None:
