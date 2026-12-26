@@ -1,0 +1,21 @@
+Freefall CLI voice pipeline | Synthetic input and decisions, no microphone or service
+Inspect in-memory history during the wait. The first two runs end with one accepted request.
+
+Main d39501b3 | Retains each ignored remark and repeated failure
+
+utterances 9 retained ignored 8 failure list 0 task updates 1 result open notes
+utterances 97 retained ignored 96 failure list 0 task updates 1 result open notes
+utterances 96 retained ignored 0 failure list 96 task updates 0 result fixture could not transcribe 96 utterances (HTTP 503)
+
+Tests for retained text, bounded diagnostics, cancellation, decisions and library history
+12 failed, 3 passed in 0.47s
+
+PR ac54e7a5 | CLI retains no transcript history and keeps the failure count
+
+utterances 9 retained ignored 0 failure list 0 task updates 1 result open notes
+utterances 97 retained ignored 0 failure list 0 task updates 1 result open notes
+utterances 96 retained ignored 0 failure list 1 task updates 0 result fixture could not transcribe 96 utterances (HTTP 503)
+
+Tests for retained text, bounded diagnostics, cancellation, decisions and library history
+15 passed in 0.53s
+Only the CLI pipeline history is measured. Direct library callers still receive full history.
