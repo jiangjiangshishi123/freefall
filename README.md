@@ -433,8 +433,6 @@ With `run --voice`, Freefall keeps listening if speech-to-text fails or the deci
 
 With `run --voice-file`, the decision model checks whether you were addressing Freefall. If the model gives no answer, Freefall skips that utterance and keeps listening. When the file ends without an accepted request, the command exits with code 3 if transcription or a decision failed, or code 1 for silence or background speech alone.
 
-For a recording with a separate channel for each speaker, use `freefall run --voice-file interview.wav --voice-channel 2` to select the second channel. Numbers start at 1 in file order. Only that channel reaches speech detection and transcription, even if it is silent. Selecting a single channel also helps when two copies of the same voice cancel out in the mix. By default Freefall averages all channels.
-
 Speech-to-text (`--stt`) for push to talk: `openai:gpt-4o-mini-transcribe` by default, `deepseek:asr`, `gemini:<model>`, or on this computer, with no key (table below). `freefall serve` and the app use `deepseek:asr` by themselves when DeepSeek is the model and no OpenAI key is set.
 
 | Model | Download | Notes |
