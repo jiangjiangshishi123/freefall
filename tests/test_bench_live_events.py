@@ -287,3 +287,77 @@ def test_cli_can_repeat_one_scenario(capsys):
     assert d["synthetic"] and d["passed"] == d["total"] == 4
     assert not d["failed_by_scenario"]
     assert set(d["vendor_sessions"].values()) == {"not_run"}
+
+
+def test_interrupt_scores_the_delivered_caption_after_the_input_buffer_clears(monkeypatch):
+    dispatch = events.LiveAgent._on_event
+
+    async def clear_on_final(self, event):
+        await dispatch(self, event)
+        if event.kind == "transcript_in" and event.final:
+            self.user_text = ""
+
+    monkeypatch.setattr(events.LiveAgent, "_on_event", clear_on_final)
+    result = asyncio.run(events.trial("interrupt", 1, 4))
+    assert result["passed"] and result["final_replies"] == 1
+
+
+@pytest.mark.parametrize("damage", ["missing", "partial", "wrong-text", "wrong-role", "duplicate", "late"])
+def test_interrupt_requires_one_correct_user_final_before_interruption(monkeypatch, damage):
+    emit = events.Fixture.emit
+    held = []
+
+    async def faulty(self, kind, **data):
+        if kind == "live.transcript" and data["role"] == "user" and data["final"]:
+            if damage == "missing":
+                return
+            if damage == "partial":
+                data["final"] = False
+            if damage == "wrong-text":
+                data["text"] = "something else"
+            if damage == "wrong-role":
+                data["role"] = "agent"
+            if damage == "duplicate":
+                await emit(self, kind, **data)
+            if damage == "late":
+                held.append(data)
+                return
+        await emit(self, kind, **data)
+        if held and kind == "live.activity" and data.get("interrupted"):
+            await emit(self, "live.transcript", **held.pop())
+
+    monkeypatch.setattr(events.Fixture, "emit", faulty)
+    result = asyncio.run(events.trial("interrupt", 0, 4))
+    assert not held and not result["passed"] and result["fault"] is None
+
+
+def test_cleanup_cannot_add_a_final_caption(monkeypatch):
+    close = events.LiveAgent.close
+
+    async def faulty(self):
+        await close(self)
+        await self.s.emit("live.transcript", role="agent", text="Fresh.", final=True)
+
+    monkeypatch.setattr(events.LiveAgent, "close", faulty)
+    result = asyncio.run(events.trial("interrupt", 1, 4))
+    assert result["final_replies"] == 2 and not result["passed"]
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_cli_keeps_diagnostics_separate_from_the_json_report(monkeypatch, capsys, duplicate):
+    act = events.Fixture.live_act
+
+    async def noisy(self, lines):
+        print("fixture diagnostic")
+        result = await act(self, lines)
+        if duplicate:
+            self.actions.extend(lines)
+        return result
+
+    monkeypatch.setattr(events.Fixture, "live_act", noisy)
+    code = events.main(["--scenario", "redelivery", "--seed", "8"])
+    out, err = capsys.readouterr()
+    report = json.loads(out)
+    assert err.count("fixture diagnostic") == 4
+    assert code == int(duplicate) and report["total"] == 4
+    assert report["passed"] == (0 if duplicate else 4)

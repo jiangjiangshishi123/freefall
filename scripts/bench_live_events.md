@@ -31,20 +31,25 @@ Cancellation must leave that count unchanged. Replaying the call must
 add one reply in every phase. Closing the agent must not add a reply or
 another action.
 
-The other scenarios interrupt a partial transcript with a synthetic
-user utterance, with and without a following turn-complete, and feed
-bursts of synthetic JPEGs to the real frame pump. The phase varies the
-number of fragments or bursts. The seed varies call IDs, redelivery counts
-and burst sizes. A fresh client, agent and backend are created for every
-trial.
+The interruption scenario checks the final captions delivered to the client.
+The user caption `Stop` must arrive once before the interruption. Only the
+agent caption `Fresh.` may follow it, with or without an intervening
+turn-complete event. Cleanup cannot add another final caption.
+
+The frame scenario feeds bursts of synthetic JPEGs to the real frame pump.
+The phase varies the number of interrupted reply fragments or frame bursts.
+The seed varies call IDs, redelivery counts and burst sizes. A fresh client,
+agent and backend are created for every trial.
 
 Each trial has three seconds to run. Closing the agent and waiting for
 its workers share a separate three seconds, even after a trial timeout.
 If cleanup times out, the trial fails with `cleanup_timeout` and the
 matrix continues. An earlier `timeout` stays visible.
 
-The default matrix is five scenarios, four phases and three seeds. The
-JSON records per-trial counts, reply IDs, ordered fixture events and failures.
+The default matrix is five scenarios, four phases and three seeds. The CLI
+writes one JSON document to stdout and tool diagnostics to stderr. The JSON
+records per-trial counts, reply IDs, ordered fixture events and failures.
+`final_replies` counts final agent captions only.
 Each external Live backend is marked `not_run` in `vendor_sessions`.
 Exit 1 flags a failed expectation or timeout. The clock orders fixture events.
 Do not interpret it as network latency or the frame rate of a real model.

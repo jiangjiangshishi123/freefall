@@ -6,8 +6,9 @@ import argparse
 import asyncio
 import json
 import random
+import sys
 from collections import Counter
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stdout
 from io import BytesIO
 
 from PIL import Image
@@ -30,7 +31,7 @@ class Fixture:
         self.ring = FrameRing()
         self.clock = self
         self.actions = []
-        self.final = []
+        self.final_transcripts = []
         self.events = []
         self.entered = asyncio.Event()
         self.release = asyncio.Event()
@@ -42,8 +43,8 @@ class Fixture:
 
     async def emit(self, kind, **data):
         self.events.append(kind)
-        if kind == "live.transcript" and data.get("final") and data["role"] == "agent":
-            self.final.append(data["text"])
+        if kind == "live.transcript" and data.get("final") is True:
+            self.final_transcripts.append((data.get("role"), data.get("text")))
 
     def live_turn(self):
         return nullcontext(True)
@@ -190,16 +191,19 @@ async def trial(scenario, phase, seed):
                     await agent._on_event(LiveEvent("transcript_out", text=text))
                 await agent._on_event(LiveEvent("activity", active=True))
                 await agent._on_event(LiveEvent("transcript_in", text="Stop", final=True))
+                # Score what reached the client. The agent can clear its input
+                # buffer as soon as the final caption has been delivered.
+                heard = fx.final_transcripts == [("user", "Stop")]
                 await agent._on_event(LiveEvent("interrupted"))
                 if phase % 2:
                     await agent._on_event(LiveEvent("turn_complete"))
                 await agent._on_event(LiveEvent("transcript_out", text="Fresh."))
                 await agent._on_event(LiveEvent("turn_complete"))
                 passed = (
-                    fx.final == ["Fresh."]
+                    heard
+                    and fx.final_transcripts == [("user", "Stop"), ("agent", "Fresh.")]
                     and not fx.actions
                     and agent.metrics.interrupts == 1
-                    and agent.user_text == "Stop"
                 )
             elif scenario == "frame_burst":
                 passed = await frames(agent, fx, wire, phase, rng)
@@ -208,8 +212,8 @@ async def trial(scenario, phase, seed):
     except TimeoutError:
         fault = "timeout"
     finally:
-        # Closing the agent must not add another effect or reply after scoring.
-        counts = len(fx.actions), len(wire.replies)
+        # Closing the agent must not add another effect, reply or final caption.
+        counts = len(fx.actions), len(wire.replies), len(fx.final_transcripts)
         try:
             async with asyncio.timeout(CLEANUP_TIMEOUT_S):
                 await agent.close()
@@ -222,7 +226,7 @@ async def trial(scenario, phase, seed):
         except asyncio.CancelledError:
             agent.cancel_tools()
             raise
-        if counts != (len(fx.actions), len(wire.replies)):
+        if counts != (len(fx.actions), len(wire.replies), len(fx.final_transcripts)):
             passed = False
     return dict(
         scenario=scenario,
@@ -237,7 +241,7 @@ async def trial(scenario, phase, seed):
         dropped_replies=len(agent.metrics.errors),
         frames_seen=fx.ring.seq,
         frames_sent=len(wire.sent),
-        final_replies=len(fx.final),
+        final_replies=sum(role == "agent" for role, _ in fx.final_transcripts),
         events=list(fx.events),
     )
 
@@ -260,7 +264,9 @@ def main(argv=None):
     p.add_argument("--scenario", choices=SCENARIOS)
     p.add_argument("--seed", type=int, action="append")
     args = p.parse_args(argv)
-    data = asyncio.run(run([args.scenario] if args.scenario else SCENARIOS, args.seed or [1, 2, 3]))
+    # Live tool handlers can print diagnostics. Keep stdout a single JSON document.
+    with redirect_stdout(sys.stderr):
+        data = asyncio.run(run([args.scenario] if args.scenario else SCENARIOS, args.seed or [1, 2, 3]))
     print(json.dumps(data, indent=2))
     return int(data["passed"] != data["total"])
 
