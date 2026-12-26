@@ -1729,7 +1729,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="the app's model choice: used unless the config file or the environment sets provider",
     )
     serve.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
-    serve.add_argument("--runs-dir", help="write a JSONL timing log per app session here (local only)")
+    serve.add_argument("--runs-dir", help="record app sessions here (local JSONL, includes requests and replies)")
+    serve.add_argument(
+        "--timings-only",
+        action="store_true",
+        help="keep clocks and fixed status labels without request or command text (requires session logging)",
+    )
     serve.add_argument("--pointer", help="pointer lane for `point` lines: dexter or dexter:ws://host:port/ws")
     serve.add_argument(
         "--only-named-hosted",
@@ -1999,6 +2004,11 @@ def cmd_serve(args):
     cfg = _config_from_args(args)
     if getattr(args, "runs_dir", None):
         cfg.log_sessions = True
+    if getattr(args, "timings_only", False):
+        if not cfg.log_sessions:
+            print("error: --timings-only needs --runs-dir DIR or log_sessions = true", file=sys.stderr)
+            return 2
+        cfg.session_timings_only = True
     if getattr(args, "only_named_hosted", False):
         from .safety.egress import keep_unnamed_local
 

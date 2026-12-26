@@ -306,6 +306,19 @@ To run the brain yourself (another port, a remote machine, your own keys from th
 freefall serve --provider openrouter:anthropic/claude-haiku-5.5 --decider openai:gpt-6-luna
 ```
 
+To investigate slow steps without saving the request and reply in the session log,
+run `freefall serve --runs-dir timings --timings-only`. After a task, run
+`freefall replay timings/` to see the clocks. Use a separate directory so the
+latest file cannot be an older full log. The recording keeps relative times,
+counts, mode and status labels. Commands appear as fixed labels such as `[action]`.
+The recording can still reveal when and how often you used the app.
+
+The option only changes new server JSONL files. It does not change app History,
+the terminal, other logs, model requests or existing recordings. The regular
+`--runs-dir` log includes requests and replies. For a server already using
+`log_sessions = true`, set `session_timings_only = true` in the user config to
+get the same reduced log. The latter setting alone never starts logging.
+
 **Talk: hold ⌃Space** (Control and Space) from any app, and let go when you are done. The default is ⌃⇧Space (Control+Shift+Space) on a Mac with more than one keyboard layout, because macOS switches the input source on ⌃Space there. Or type in the popover. The shortcut is shown on the last onboarding screen, under the popover's ask field and in Settings > Shortcuts. Before you have a model key, try an instant command such as "scroll down" from the onboarding dry run.
 
 If short push-to-talk clips are transcribed in the wrong language, add an ISO 639-1 language code (such as `fr` for French or `zh` for Chinese) at the top level of the brain's `~/.config/freefall/config.toml`:

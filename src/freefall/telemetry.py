@@ -4,8 +4,9 @@ One file per session under `runs/`. Each line is a JSON object with `t`
 (session seconds), `type` and fields. Frames are not stored, only their
 sizes and timestamps. Typed text is never stored: every string goes through
 typed_text.scrub, which keeps only its length and a kind
-(`[typed 12 chars: password]`). The logs still hold what you asked, what the
-model said and the names of what it acted on, so they stay owner-only.
+(`[typed 12 chars: password]`). Normal logs still hold what you asked, what
+the model said and the names of what it acted on. Timing-only session logs
+keep fixed labels and measurements instead. Both kinds stay owner-only.
 """
 
 from __future__ import annotations
@@ -24,8 +25,17 @@ from .typed_text import scrub, scrub_obj
 
 
 class Telemetry:
-    def __init__(self, runs_dir: str | Path, clock: SessionClock, session_id: str | None = None, enabled: bool = True):
+    def __init__(
+        self,
+        runs_dir: str | Path,
+        clock: SessionClock,
+        session_id: str | None = None,
+        enabled: bool = True,
+        *,
+        timings_only: bool = False,
+    ):
         self.clock = clock
+        self.timings_only = timings_only
         self.session_id = session_id or time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
         self.enabled = enabled
         self.path: Path | None = None
@@ -35,14 +45,25 @@ class Telemetry:
             # Requests and model replies land here: a new runs dir and every log are owner-only.
             # An existing dir keeps the mode its owner gave it.
             d.mkdir(mode=0o700, parents=True, exist_ok=True)
-            self.path = d / f"{self.session_id}.jsonl"
-            fd = os.open(self.path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+            # Never append reduced records to an existing full transcript.
+            name = "timing-" + uuid.uuid4().hex if timings_only else self.session_id
+            self.path = d / f"{name}.jsonl"
+            mode = os.O_EXCL if timings_only else os.O_APPEND
+            fd = os.open(self.path, os.O_CREAT | mode | os.O_WRONLY, 0o600)
             self._fh = os.fdopen(fd, "a", encoding="utf-8")
 
     def event(self, type_: str, **fields: Any) -> None:
         if not self._fh:
             return
-        rec = {"t": round(self.clock.now(), 4), "type": type_, **scrub_obj(fields)}
+        if self.timings_only:
+            from .timing_log import timing_fields
+
+            selected = timing_fields(type_, fields)
+            if selected is None:
+                return
+        else:
+            selected = scrub_obj(fields)
+        rec = {"t": round(self.clock.now(), 4), "type": type_, **selected}
         # default: an object (a parsed line) is written as its scrubbed str().
         self._fh.write(json.dumps(rec, default=lambda o: scrub(str(o))) + "\n")
         self._fh.flush()

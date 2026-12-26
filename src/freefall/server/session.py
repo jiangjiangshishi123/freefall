@@ -516,7 +516,9 @@ class Session:
         if getattr(cfg, "log_sessions", False):
             from ..telemetry import Telemetry
 
-            self.telemetry = Telemetry(cfg.runs_dir, self.clock, session_id=self.id)
+            self.telemetry = Telemetry(
+                cfg.runs_dir, self.clock, session_id=self.id, timings_only=getattr(cfg, "session_timings_only", False)
+            )
 
     async def emit(self, kind, **data):
         if self.ws is not None:
@@ -1892,7 +1894,10 @@ class Session:
         # Omit arguments, client errors and the placeholder model timestamps from raw().
         try:
             for timing in timings:
-                safe = replace(timing, command=kind, extra={}, headers_t=None, line_start_t=None)
+                extra = {}
+                if getattr(self.telemetry, "timings_only", False):
+                    extra = {k: timing.extra[k] for k in ("verdict", "skipped", "repeat_skipped") if k in timing.extra}
+                safe = replace(timing, command=kind, extra=extra, headers_t=None, line_start_t=None)
                 self.telemetry.event("timing", **safe.to_dict())
             self.telemetry.event("run_done", status=status, summary=kind, turns=0, commands=len(timings))
         except OSError:
