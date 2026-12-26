@@ -318,7 +318,7 @@ Restart the brain for the change to take effect (quit and reopen the app if it s
 
 The on-device Canary model uses this setting for English (`en`), French (`fr`), German (`de`) and Spanish (`es`). With `auto` or another language, Canary keeps its usual language preference. On-device Parakeet and Whisper still detect the language themselves.
 
-Run `freefall doctor --stt canary:180m-flash --stt-language zh` to see which language Canary would use when you ask for Chinese. The planner keeps your language hint. For an unsupported choice, `run --voice`, `run --voice-file` and `serve` also show the fallback and suggest an on-device alternative. Freefall leaves your model selection unchanged.
+Run `freefall doctor --stt canary:180m-flash` to see which fixed language Canary would use in auto mode. A loaded model keeps its default until it reloads. Add `--stt-language zh` to check the fallback when you ask for Chinese. The planner keeps your language hint. For an unsupported choice, `run --voice`, `run --voice-file` and `serve` also explain the fallback and suggest a local alternative when the speech runtime is available. Freefall leaves your model selection unchanged.
 
 **Permissions.** Onboarding walks you through each one and opens the right System Settings page.
 

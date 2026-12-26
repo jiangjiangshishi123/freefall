@@ -17,6 +17,7 @@ PCM = bytes(6400)
 
 @pytest.fixture
 def runtime(monkeypatch):
+    monkeypatch.setitem(sys.modules, "Foundation", MagicMock())
     # A long enough wave for the recognizer, without the optional ONNX dependencies.
     numpy = MagicMock()
     wave = numpy.frombuffer.return_value.astype.return_value.__truediv__.return_value
@@ -90,6 +91,21 @@ def test_warm_model_keeps_its_language_when_preferences_change(runtime, monkeypa
     recognize(CANARY, "zh")
     assert runtime.load_model.call_count == 1
     assert runtime.load_model.return_value.recognize.call_args.kwargs["language"] == "en"
+    line, fix = cli.voice_check(Config(stt=CANARY))
+    assert fix is None and "English (en)" in line
+
+
+def test_auto_uses_the_current_preference_after_a_failed_load(runtime, monkeypatch):
+    runtime.load_model.side_effect = RuntimeError("fixture load failed")
+    with pytest.raises(RuntimeError, match="fixture load failed"):
+        local_speech._run(CANARY, None)
+    runtime.load_model.side_effect = None
+    monkeypatch.setenv("FREEFALL_SPEECH_LANGUAGE", "fr_CA.UTF-8")
+    line, fix = cli.voice_check(Config(stt=CANARY))
+    assert fix is None and "French (fr)" in line
+    assert runtime.load_model.call_count == 1  # doctor did not try to reload it
+    recognize(CANARY, "auto")
+    assert runtime.load_model.return_value.recognize.call_args.kwargs["language"] == "fr"
 
 
 @pytest.mark.parametrize("hint", ["", "auto", "detect", "en_US", "fr-FR", "ES", "de"])
@@ -100,8 +116,12 @@ def test_automatic_and_supported_languages_need_no_fix(runtime, monkeypatch, hin
     monkeypatch.setattr(local_speech, "problem", check)
     cfg = Config(provider="fake:demo", decider="local", stt=CANARY, stt_language=hint)
     line, fix = cli.voice_check(cfg)
-    assert fix is None and "ready" in line
-    assert "--stt" not in " ".join(cli.serve_notes(cfg))
+    notes = " ".join(cli.serve_notes(cfg))
+    assert fix is None and "audio stays on this device: ready" in line
+    assert "--stt" not in notes
+    if hint in ("", "auto", "detect"):
+        for message in (line, notes):
+            assert "English (en)" in message and "auto" in message.lower()
     runtime.load_model.assert_not_called()
 
 
@@ -123,11 +143,16 @@ def test_fallback_suggests_an_available_local_model_without_installing_it(runtim
     runtime.load_model.assert_not_called()
 
 
-def test_doctor_preserves_the_missing_runtime_reason(runtime, monkeypatch):
-    monkeypatch.setattr(local_speech, "problem", lambda spec: local_speech.NO_RUNTIME)
-    line, fix = cli.voice_check(Config(stt=CANARY, stt_language="it"))
+@pytest.mark.parametrize("reason", [local_speech.NO_RUNTIME, local_speech.UNSUPPORTED])
+def test_doctor_preserves_the_missing_runtime_reason(runtime, monkeypatch, reason):
+    monkeypatch.setattr(local_speech, "problem", lambda spec: reason)
+    cfg = Config(provider="fake:demo", decider="local", stt=CANARY, stt_language="it")
+    line, fix = cli.voice_check(cfg)
     assert "not ready" in line and "Italian" in line
-    assert local_speech.NO_RUNTIME in fix
+    assert reason in fix and "--stt-language" in fix
+    assert "speech-model install" not in fix + " ".join(cli.serve_notes(cfg))
+    line, fix = cli.voice_check(Config(stt=CANARY))
+    assert "audio stays on this device: not ready" in line and fix == reason
     runtime.load_model.assert_not_called()
 
 
