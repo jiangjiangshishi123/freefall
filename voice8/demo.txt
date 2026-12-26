@@ -1,0 +1,32 @@
+Main a85dec96 | DeepSeek-only setup. Synthetic speech and a mock HTTP gateway.
+The gateway accepts the documented speech path /v1/tools/asr. No live requests.
+
+https://api.deepseek.com
+  planner ['Ready'] requests ['/chat/completions', '/v1/tools/asr']
+  task starts 1
+https://api.deepseek.com/v1
+  planner ['Ready'] requests ['/v1/chat/completions', '/v1/v1/tools/asr']
+  task starts 0
+https://api.deepseek.com/v1/
+  planner ['Ready'] requests ['/v1/chat/completions', '/v1/v1/tools/asr']
+  task starts 0
+
+Same checks for chat, voice, proxy paths, queries, authorization and failed requests
+E     At index 1 diff: '/v1/v1/tools/asr' != '/v1/tools/asr'
+8 failed, 9 passed in 0.66s
+
+PR fe03c64d | Preserve the configured base and use its final /v1 once
+
+https://api.deepseek.com
+  planner ['Ready'] requests ['/chat/completions', '/v1/tools/asr']
+  task starts 1
+https://api.deepseek.com/v1
+  planner ['Ready'] requests ['/v1/chat/completions', '/v1/tools/asr']
+  task starts 1
+https://api.deepseek.com/v1/
+  planner ['Ready'] requests ['/v1/chat/completions', '/v1/tools/asr']
+  task starts 1
+
+Same checks for chat, voice, proxy paths, queries, authorization and failed requests
+17 passed in 0.64s
+No key, provider connection, microphone or desktop action was used.
