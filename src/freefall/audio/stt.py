@@ -353,7 +353,40 @@ class LocalWhisper(OpenAITranscription):
             ) from None
 
 
-async def probe_local(base_url: str, timeout_s: float = 1.0) -> str:
+WHISPER_MODEL_NOT_LISTED = " (selected speech model ID not listed)"
+
+
+def _whisper_model_omitted(response: httpx.Response, model: str) -> bool:
+    """An advisory only. Local servers can accept aliases outside their model list."""
+    if not model or model == LOCAL_DEFAULT_MODEL or response.status_code != 200:
+        return False
+    if "content-range" in response.headers or "link" in response.headers:
+        return False
+    try:
+        payload = response.json()
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(payload, dict) or payload.get("object") != "list" or payload.get("error"):
+        return False
+    rows = payload.get("data")
+    if not isinstance(rows, list) or not rows:
+        return False
+    total = payload.get("total", len(rows))
+    if type(total) is not int or total != len(rows):
+        return False
+    paging = ("has_more", "next", "cursor", "next_cursor", "next_page", "next_page_token", "offset", "pagination")
+    if any(payload.get(k) for k in paging):
+        return False
+    for row in rows:
+        if not isinstance(row, dict) or row.get("object", "model") != "model":
+            return False
+        name = row.get("id")
+        if not isinstance(name, str) or not name or name.strip() != name or name == model:
+            return False
+    return True
+
+
+async def probe_local(base_url: str, timeout_s: float = 1.0, *, model: str = "") -> str:
     """Does a local Whisper server answer? Plain words, never raises.
 
     Asks for a tiny GET (the model list when the server has one, else its
@@ -363,7 +396,8 @@ async def probe_local(base_url: str, timeout_s: float = 1.0) -> str:
     except LocalURLError as exc:
         return f"REFUSED: {setting_detail(str(exc), base_url)}"
     shown = safe_url(base)
-    origin = str(httpx.URL(base).copy_with(path="/", query=None, fragment=None))
+    endpoint = httpx.URL(base)
+    origin = str(endpoint.copy_with(path="/", query=None, fragment=None))
     async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout_s) as c:
         for url in (f"{base}/models", origin):
             try:
@@ -373,6 +407,9 @@ async def probe_local(base_url: str, timeout_s: float = 1.0) -> str:
             if r.is_redirect:
                 return f"REFUSED: {safe_url(url)} redirects elsewhere"
             if r.status_code < 400:
+                # A front page or a suffix inside a query is not a model list for this route.
+                if url != origin and not endpoint.query and not endpoint.fragment and _whisper_model_omitted(r, model):
+                    return f"answers at {shown}{WHISPER_MODEL_NOT_LISTED}"
                 return f"answers at {shown}"
     return f"answers at {shown} (HTTP {r.status_code} on GET; transcription not checked)"
 

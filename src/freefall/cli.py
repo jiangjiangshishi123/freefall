@@ -763,7 +763,7 @@ LOCAL_STT_START = (
 def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     """(status line, fix or None) for speech-to-text. Sends no audio."""
     from .audio import local_speech
-    from .audio.stt import LOCAL_VENDOR, language_name, probe_local, safe_url
+    from .audio.stt import LOCAL_VENDOR, language_name, safe_url
 
     vendor, _ = split_spec(cfg.stt)
     lang = f", language {language_name(cfg.stt_language)}" if cfg.stt_language else ", language auto"
@@ -803,10 +803,22 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
                 f"the voice on {THIS_COMPUTER} with a local Whisper server: --stt whisper-local (README: Voice that stays on your Mac)."
             )
         return line, fix
+    return _local_whisper_check(cfg, lang, probe)
+
+
+def _local_whisper_check(cfg: Config, lang: str, probe) -> tuple[str, str | None]:
+    from .audio.stt import LOCAL_VENDOR, WHISPER_MODEL_NOT_LISTED, probe_local, safe_url
+
+    _, model = split_spec(cfg.stt)
     raw = cfg.base_url_unchecked(LOCAL_VENDOR)
-    status = redact(asyncio.run((probe or probe_local)(raw)))
+    status = redact(asyncio.run(probe(raw) if probe else probe_local(raw, model=model)))
     base = safe_url(raw)
     line = f"{cfg.stt}, audio stays on {THIS_COMPUTER}: {status}{lang}"
+    if status.endswith(WHISPER_MODEL_NOT_LISTED):
+        return line, (
+            "The local Whisper server did not list the selected model ID. Check the spelling and case in "
+            "--stt whisper-local:<model>. If this is a server alias, it may still work. No audio was sent."
+        )
     if status.startswith("answers"):
         return line, None
     if status.startswith("REFUSED"):
