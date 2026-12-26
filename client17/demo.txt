@@ -1,0 +1,32 @@
+Main 97ea463f  |  Both fractions are printed as zero alongside a private fixture marker
+$ python guarded-repro.py  # Replay two synthetic ActionTiming records, then read CSV
+Saved dispatch in ms [0.1, 0.4]
+Ordinary replay in ms ['0', '0'] includes private marker True
+timing-csv exit 2 rows 0 includes private marker False
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
+$ python guarded-tests.py tests/test_timing_csv.py
+37 failed in 0.33s
+
+PR 7ef01499  |  Same replay table. Opt in to per-action CSV with no free text
+$ python guarded-repro.py  # Replay two synthetic ActionTiming records, then read CSV
+Saved dispatch in ms [0.1, 0.4]
+Ordinary replay in ms ['0', '0'] includes private marker True
+timing-csv exit 0 rows 2 includes private marker False
+CSV dispatch in ms ['0.1', '0.4']
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
+$ python guarded-tests.py tests/test_timing_csv.py
+37 passed in 0.29s
+
+After combining local logs, task selection, queue, timing-only recording and skipped repeats
+$ python guarded-cases.py  # Compare the 3 synthetic log formats, then cut the last record
+Full and reduced logs agree. Legacy rows keep empty task indices.
+segment 1 task 1 dry-run done recorded dispatch_ms 0.1
+segment 2 task 2 guide asked denied dispatch_ms blank
+segment 3 task 3 drive unchecked repeat_skipped dispatch_ms blank
+segment 4 task 4 background no_change interrupted dispatch_ms blank
+Run index, repeat ID detection, task replay, queue parser and input bytes preserved.
+Truncated log exit 1 stdout bytes 0
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0
+$ pytest timing CSV, replay, and recent run index tests
+83 passed in 0.93s
+Guards: session=0 model=0 desktop=0 control=0 network=0 writers=0

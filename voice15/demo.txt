@@ -1,0 +1,33 @@
+Freefall doctor with a custom local Whisper ID. Simulated HTTP only.
+Each diagnosis sends a GET with zero audio bytes. A separate test sends synthetic audio.
+
+Main 97ea463f | No advice when the configured ID is omitted
+
+Doctor Systran/faster-whisper-small.en requests [('GET', '/reverse/speech/v1/models', 0)]
+Advice None
+Independent synthetic request Local Whisper error (HTTP 404). POSTs 1
+Doctor Systran/faster-whisper-small requests [('GET', '/reverse/speech/v1/models', 0)]
+Advice None
+Independent synthetic request fixture words POSTs 1
+Doctor local-alias requests [('GET', '/reverse/speech/v1/models', 0)]
+Advice None
+Independent synthetic request fixture words POSTs 1
+
+Doctor tests for exact IDs, aliases, partial lists and loopback routes
+11 failed, 34 passed in 0.68s
+
+PR fa72e8f2 | Flag the unlisted ID and keep accepting unlisted aliases
+
+Doctor Systran/faster-whisper-small.en requests [('GET', '/reverse/speech/v1/models', 0)]
+Advice The local Whisper server did not list the selected model ID. If this is a server alias, it may still work. No audio was sent.
+Independent synthetic request Local Whisper error (HTTP 404). POSTs 1
+Doctor Systran/faster-whisper-small requests [('GET', '/reverse/speech/v1/models', 0)]
+Advice None
+Independent synthetic request fixture words POSTs 1
+Doctor local-alias requests [('GET', '/reverse/speech/v1/models', 0)]
+Advice The local Whisper server did not list the selected model ID. If this is a server alias, it may still work. No audio was sent.
+Independent synthetic request fixture words POSTs 1
+
+Doctor tests for exact IDs, aliases, partial lists and loopback routes
+45 passed in 0.72s
+The server can still accept an alias. No transcription occurs during doctor.
