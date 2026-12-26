@@ -42,6 +42,29 @@ public enum AppNotes {
     public static func addArguments(app: String, note: String) -> [String] { module + ["add", "--", app, note] }
     public static func removeArguments(app: String) -> [String] { module + ["remove", "--", app] }
 
+    public enum LineChange {
+        case replace(String)
+        case remove
+
+        /// The original note is a precondition, never a row number or a process argument.
+        /// Send it only in this invocation's environment. Older tools refuse both verbs.
+        public static let variable = "FREEFALL_NOTE_CHANGE_JSON"
+
+        public func request(app: String, original: String) throws -> (arguments: [String], payload: String) {
+            let action: String
+            var body = ["old": original]
+            switch self {
+            case .replace(let text):
+                action = "edit"
+                body["new"] = text
+            case .remove:
+                action = "remove-line"
+            }
+            return (AppNotes.module + [action, "--from-env", "--", app],
+                    String(decoding: try JSONEncoder().encode(body), as: UTF8.self))
+        }
+    }
+
     /// The apps Settings offers: the names of the running apps exactly as
     /// macOS reports them, which is also the name the client reports as the
     /// front app, so a note matches. They are localized ("Courrier" for Mail

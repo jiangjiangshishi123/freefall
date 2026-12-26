@@ -29,6 +29,7 @@ struct SettingsView: View {
     @ViewState var noteText = ""
     /// The app whose notes Remove is about to delete (asks first).
     @ViewState var removeNotesApp: String?
+    @ViewState var editingNote: SavedAppNote?
 
     var body: some View {
         NavigationSplitView {
@@ -526,19 +527,9 @@ struct SettingsView: View {
                     .font(T.callout).foregroundStyle(P.ink3)
             }
             ForEach(appNotes.answer.appNames, id: \.self) { app in
-                LabeledContent(app) {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            // Keyed by position, never by the text: two equal notes
-                            // would make SwiftUI log a fault that quotes them.
-                            ForEach(Array((appNotes.answer.apps[app] ?? []).enumerated()), id: \.offset) { _, line in
-                                Text(line).font(T.callout).lineLimit(2).textSelection(.enabled)
-                            }
-                        }
-                        Button("Remove") { removeNotesApp = app }
-                            .disabled(appNotes.working)
-                    }
-                }
+                SavedAppNotes(app: app, lines: appNotes.answer.apps[app] ?? [],
+                              edit: { editingNote = $0 }, removeAll: { removeNotesApp = app })
+                    .disabled(appNotes.working)
             }
             Picker("App", selection: $noteApp) {
                 Text("Choose a running app").tag("")
@@ -555,6 +546,11 @@ struct SettingsView: View {
             }
             .disabled(appNotes.working || noteApp.isEmpty || noteText.trimmingCharacters(in: .whitespaces).isEmpty)
             if let why = appNotes.error { Text(why).font(T.callout).foregroundStyle(.red) }
+        }
+        .sheet(item: $editingNote) { note in
+            AppNoteEditor(note: note) { action, done in
+                appNotes.change(note, action: action, done: done)
+            }
         }
         .confirmationDialog(
             "Remove all notes for \(removeNotesApp ?? "this app")?",

@@ -1829,6 +1829,16 @@ def build_parser() -> argparse.ArgumentParser:
     na = nsub.add_parser("add", help='add a note for an app: freefall notes add Mail "Sign emails with Best, Sam"')
     na.add_argument("app")
     na.add_argument("text")
+    for action, text, fields in (
+        ("edit", "replace one note by its exact text, keeping its position", "OLD NEW"),
+        ("remove-line", "forget one note by its exact text", "OLD"),
+    ):
+        change = nsub.add_parser(action, help=text, usage=f"%(prog)s APP {fields} | %(prog)s --from-env -- APP")
+        change.add_argument(
+            "--from-env", action="count", default=0, help="read note text from FREEFALL_NOTE_CHANGE_JSON"
+        )
+        # Check the count ourselves so argparse never quotes extra note text in an error.
+        change.add_argument("operands", nargs=argparse.REMAINDER, metavar=f"APP [{fields}]")
     nr = nsub.add_parser("remove", help="forget every note for an app")
     nr.add_argument("app")
     nsub.add_parser("clear", help="forget all notes for all apps")
@@ -1851,6 +1861,28 @@ def _running_apps() -> list[tuple[str, str]]:
         if shown and url is not None:
             out.append((str(url.lastPathComponent()), str(shown)))
     return out
+
+
+def _change_note_line(args, store):
+    from .app_notes import AppNotesError, change_lines_from_json
+
+    edit = args.notes_cmd == "edit"
+    raw = os.environ.pop("FREEFALL_NOTE_CHANGE_JSON", None) if args.from_env else None
+    values = args.operands
+    # A misplaced option must never become the text of a note to delete.
+    marker = values.index("--") if "--" in values else len(values)
+    if any(v.startswith("-") and v != "-" for v in values[:marker]):
+        raise AppNotesError("Put --from-env before the app name. Use -- before values that start with a dash.")
+    values = values[:marker] + values[marker + 1 :]
+    if args.from_env:
+        if args.from_env != 1 or len(values) != 1:
+            raise AppNotesError("Use --from-env once with just the app name.")
+        values = [*values, *change_lines_from_json(raw, edit=edit)]
+    if len(values) != (3 if edit else 2):
+        raise AppNotesError("Expected APP OLD NEW." if edit else "Expected APP OLD.")
+    if edit:
+        return store.edit(*values)
+    return store.remove_line(*values)
 
 
 def cmd_notes(args) -> int:
@@ -1879,6 +1911,10 @@ def cmd_notes(args) -> int:
                         f'so these will not be used. Add them under it: freefall notes add "{shown}" "..."',
                         file=sys.stderr,
                     )
+            case "edit" | "remove-line":
+                app, lines = _change_note_line(args, store)
+                verb = "edited" if args.notes_cmd == "edit" else "removed"
+                print(f"{app}: {verb} one note ({len(lines)} of {MAX_LINES})")
             case "remove":
                 app = store.remove(args.app)
                 if app is None:
@@ -1920,6 +1956,8 @@ def _notes_json(args, cfg, store) -> int:
         match args.notes_cmd or "list":
             case "add":
                 out["app"], _ = store.add(args.app, args.text)
+            case "edit" | "remove-line":
+                out["app"], _ = _change_note_line(args, store)
             case "remove":
                 out["app"] = store.remove(args.app)
                 if out["app"] is None:

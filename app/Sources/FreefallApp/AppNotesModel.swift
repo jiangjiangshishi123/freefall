@@ -38,7 +38,17 @@ final class AppNotesModel: ObservableObject {
     }
     func remove(app: String) { run(AppNotes.removeArguments(app: app)) }
 
-    private func run(_ arguments: [String], done: @escaping (Bool) -> Void = { _ in }) {
+    func change(_ note: SavedAppNote, action: AppNotes.LineChange, done: @escaping (String?) -> Void) {
+        guard !working else { return done("Wait for the current change to finish.") }
+        guard let request = try? action.request(app: note.app, original: note.text) else {
+            return done("Could not prepare the note change.")
+        }
+        run(request.arguments, change: request.payload) { [weak self] ok in
+            done(ok ? nil : self?.error ?? "The note could not be changed.")
+        }
+    }
+
+    private func run(_ arguments: [String], change: String? = nil, done: @escaping (Bool) -> Void = { _ in }) {
         guard !working else { return }
         guard let cmd = try? BrainLaunch.pythonCommand(
             arguments, install: BrainProcess.readInstall(), bundlePath: appPath,
@@ -49,7 +59,9 @@ final class AppNotesModel: ObservableObject {
             return
         }
         working = true
-        let runner = UpdateCheck.Runner(command: cmd)
+        var env = ProcessInfo.processInfo.environment
+        env[AppNotes.LineChange.variable] = change
+        let runner = UpdateCheck.Runner(command: cmd, environment: env)
         work.async { [weak self] in
             let got = runner.run(arguments, timeout: 30).flatMap(AppNotes.parse)
             DispatchQueue.main.async {

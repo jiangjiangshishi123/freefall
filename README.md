@@ -275,9 +275,20 @@ Per-app notes are instructions the model follows in one app only. They are sent 
 
 ```bash
 freefall notes add Mail "Sign emails with 'Best, Sam'"
-freefall notes                                                         # list them
-freefall notes remove Mail                                             # or: freefall notes clear
+freefall notes                                            # list the stored text
+freefall notes edit -- Mail "Sign emails with 'Best, Sam'" "Sign emails with 'Thanks, Sam'"
+freefall notes remove-line -- Mail "Sign emails with 'Thanks, Sam'"
 ```
+
+On a Mac, open Settings → Privacy → Notes for one app. Choose **Edit** beside a saved note to change it or remove just that note. **Remove all** asks before clearing the app's list. A failed save leaves the editor open.
+
+Use the exact old text, including case. `edit` keeps the note in place even when an app already has five notes. If another writer changed or removed that note, list the notes again before retrying. The `--` lets names and notes start with a dash. A single-note change refuses ambiguous or hidden entries in a hand-edited file so it cannot lose them.
+
+`freefall notes remove Mail` removes every note for Mail. `freefall notes clear` removes every note for every app.
+
+For scripts, put `--json` before the command, as in `freefall notes --json edit -- Mail "Old" "New"`. Keep the output private. It includes the current notes for every app, even after a refused edit. Note text passed as an argument can appear in shell history.
+
+A calling app can keep both note values out of the argument list. Set `FREEFALL_NOTE_CHANGE_JSON` only in the child process's environment, using a UTF-8 JSON object of at most 8 KiB. For `freefall notes --json edit --from-env -- Mail`, supply exactly `{"old":"Old","new":"New"}`. For `freefall notes --json remove-line --from-env -- Mail`, supply exactly `{"old":"Old"}`. Do not also pass note arguments. Local tools that can inspect the child process's environment may still see the text.
 
 ## Live mode (preview)
 
