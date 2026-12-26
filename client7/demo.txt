@@ -1,0 +1,30 @@
+Main a85dec96  |   JSON-only mock endpoint, synthetic frame, real planner loop
+$ python behavior.py main
+JSON selected  POSTs=1 stream=True stream_options=True
+  status=error commands=0 simulated inputs=0
+  HTTP 400 from 127.0.0.1: streaming is not supported
+$ pytest tests/test_compatible_json.py    (planner, model ping and CLI dry-run)
+FAILED tests/test_compatible_json.py::test_json_only_planner_finishes_one_offline_task_with_one_upload
+FAILED tests/test_compatible_json.py::test_ping_uses_the_same_explicit_transport
+FAILED tests/test_compatible_json.py::test_cli_dry_run_uses_the_configured_planner
+3 failed, 30 deselected in 5.82s
+
+PR 17fb98fe   |   Same server. No format negotiation or second upload.
+$ python behavior.py branch
+JSON selected  POSTs=1 stream=False stream_options=False
+  status=done commands=1 simulated inputs=0
+  Q3 Report
+verified image order and request contents unchanged apart from the two stream fields
+Default SSE    POSTs=1 stream=True stream_options=True
+  status=error commands=0 simulated inputs=0
+  HTTP 400 from 127.0.0.1: streaming is not supported
+Truncated      POSTs=1 stream=False stream_options=False
+  status=error commands=0 simulated inputs=0
+  JSON Chat Completion stopped at the output token limit
+Tool request   POSTs=1 stream=False stream_options=False
+  status=error commands=0 simulated inputs=0
+  JSON Chat Completion contains a refusal or tool request
+
+$ pytest tests/test_compatible_json.py    (same three tests)
+...                                                                                             [100%]
+3 passed, 30 deselected in 5.86s
