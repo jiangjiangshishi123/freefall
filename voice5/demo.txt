@@ -1,0 +1,36 @@
+Main a85dec96 | OpenAI Live reply captions, actual adapter with an offline socket
+Every completed assistant message contains the original word "not".
+
+text complete stream -> ['I did not send the email.']
+text missing middle -> ['I did send the email.']
+text final only -> []
+audio complete stream -> ['I did not send the email.']
+audio missing middle -> ['I did send the email.']
+audio final only -> []
+
+English, French and Chinese. Two modalities, eight subsets of three fixture deltas.
+Synthetic subset replay, one exact final 6 / 48
+
+Same six tests of final-only, missing-middle and intact streams
+E     At index 0 diff: 'I did send it.' != 'I did not send it.'
+FAILED tests/test_live_reply_caption.py::test_completed_response_supplies_one_final_caption[final-text]
+FAILED tests/test_live_reply_caption.py::test_completed_response_supplies_one_final_caption[final-audio]
+FAILED tests/test_live_reply_caption.py::test_completed_response_supplies_one_final_caption[gap-text]
+FAILED tests/test_live_reply_caption.py::test_completed_response_supplies_one_final_caption[gap-audio]
+4 failed, 2 passed in 4.94s
+
+PR 8f146253 | Use the matching completed reply without joining different messages
+
+text complete stream -> ['I did not send the email.']
+text missing middle -> ['I did not send the email.']
+text final only -> ['I did not send the email.']
+audio complete stream -> ['I did not send the email.']
+audio missing middle -> ['I did not send the email.']
+audio final only -> ['I did not send the email.']
+
+English, French and Chinese. Two modalities, eight subsets of three fixture deltas.
+Synthetic subset replay, one exact final 48 / 48
+
+Same six tests of final-only, missing-middle and intact streams
+6 passed in 3.81s
+Only caption text is being evaluated. No model, audio service or desktop action.
