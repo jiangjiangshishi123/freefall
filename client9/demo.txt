@@ -1,0 +1,42 @@
+Main a85dec96    |    Direct dry run, synthetic frames, no planner key
+Scrolls = down + up    |    Mixed = down + summarize    |    Typed = down + type text
+$ python direct.py main
+linux   scrolls commands=0 checks=0 done=0 missing_key
+linux   mixed   commands=0 checks=0 done=0 missing_key
+linux   typed   commands=0 checks=0 done=0 missing_key
+windows scrolls commands=0 checks=0 done=0 missing_key
+windows mixed   commands=0 checks=0 done=0 missing_key
+windows typed   commands=0 checks=0 done=0 missing_key
+Planner or network calls 0
+$ pytest tests/test_keyless_task_list.py
+10 failed, 20 passed in 1.25s
+
+PR 3b16a93e    |    Same requests, same safety checks
+$ python direct.py branch
+linux   scrolls commands=2 checks=2 done=2 ['360', '-360']
+linux   mixed   commands=0 checks=0 done=0 missing_key
+linux   typed   commands=0 checks=0 done=0 missing_key
+windows scrolls commands=2 checks=2 done=2 ['360', '-360']
+windows mixed   commands=0 checks=0 done=0 missing_key
+windows typed   commands=0 checks=0 done=0 missing_key
+Planner or network calls 0
+$ pytest tests/test_keyless_task_list.py
+30 passed in 1.16s
+
+After client pairing    |    Same server and two simulated desktop clients
+Original clients still exit at the first task. Clients with #3220 wait for the whole list.
+stock    freefall-linux   scrolls  acks=1 exit=0
+stock    freefall-windows scrolls  acks=1 exit=0
+list     freefall-linux   scrolls  acks=2 exit=0
+list     freefall-windows scrolls  acks=2 exit=0
+
+Combined with #3224, #3230, #3234, #3228 and #3255    |    stdin and JSON
+combined freefall-linux   scrolls  acks=2 exit=0 JSON rows=2 pending=0
+combined freefall-linux   mixed    acks=0 exit=1 JSON rows=0 pending=0
+combined freefall-linux   CJK list acks=3 exit=0 JSON rows=3 pending=0
+combined freefall-linux   typed    acks=0 exit=1 JSON rows=0 pending=0
+combined freefall-windows scrolls  acks=2 exit=0 JSON rows=2 pending=0
+combined freefall-windows mixed    acks=0 exit=1 JSON rows=0 pending=0
+combined freefall-windows CJK list acks=3 exit=0 JSON rows=3 pending=0
+combined freefall-windows typed    acks=0 exit=1 JSON rows=0 pending=0
+HTTP calls 0
