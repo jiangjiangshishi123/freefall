@@ -74,7 +74,7 @@ def test_only_a_currently_queued_task_can_be_closed(data, task_id):
         assert db.db.execute("SELECT * FROM history").fetchall() == old
 
 
-@pytest.mark.parametrize("bad", ["0", "-1", "1.0", "2_0", "9223372036854775808"])
+@pytest.mark.parametrize("bad", ["0", "-1", "1.0", "2_0", "9223372036854775808", "0" * 19 + "1"])
 def test_reject_invalid_ids_before_opening_a_store(data, bad, capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(["tasks", "close", bad])

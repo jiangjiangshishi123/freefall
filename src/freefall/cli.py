@@ -1507,7 +1507,7 @@ def cmd_run(args) -> int:
         return 2
 
 
-def _task_number(text: str) -> int:
+def _queued_task_id(text: str) -> int:
     if text.isascii() and text.isdecimal() and len(text) <= 19 and 0 < int(text) < 2**63:
         return int(text)
     raise argparse.ArgumentTypeError("use a positive task ID from freefall tasks")
@@ -1779,7 +1779,7 @@ def build_parser() -> argparse.ArgumentParser:
     ls = operations.add_parser("list", help="show unfinished task IDs and states (the default)")
     ls.add_argument("--titles", action="store_true", help="also print request titles, which may contain private text")
     close = operations.add_parser("close", help="remove one queued task from future prompts, keeping its notes")
-    close.add_argument("id", type=_task_number, metavar="ID", help="numeric ID from freefall tasks")
+    close.add_argument("id", type=_queued_task_id, metavar="ID", help="numeric ID from freefall tasks")
     tasks.set_defaults(func=cmd_tasks)
 
     m = sub.add_parser("models", help="list a provider's public models (OpenRouter, Vercel AI Gateway); no key is sent")

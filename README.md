@@ -244,18 +244,7 @@ freefall run --live --text "search for Jev in the browser" \
   --provider openrouter:anthropic/claude-haiku-5.5 --decider openai:gpt-6-luna
 ```
 
-Talk instead of typing:
-
-```bash
-freefall run --voice --provider gemini:gemini-3.1-flash-lite           # microphone
-freefall run --voice-file hello.wav --provider gemini:gemini-3.1-flash-lite
-freefall run --voice-file hola.wav --stt whisper-local --stt-language es   # voice stays on this Mac (below)
-freefall replay runs/                                                  # timing table of the last run
-```
-
-### Review unfinished CLI requests
-
-An interrupted request can stay in the planner's task list so you can return to it later. To take a queued request out of future prompts without sending another request to the model, check its ID and close it locally.
+**Review unfinished CLI requests.** An interrupted request can stay in the planner's task list so you can return to it later. To take a queued request out of future prompts without sending another request to the model, check its ID and close it locally.
 
 ```bash
 freefall tasks                 # unfinished IDs and states only
@@ -264,6 +253,15 @@ freefall tasks close 12        # close only queued task 12
 ```
 
 Use the same configuration as the run, for example `freefall tasks --config work.toml list`. Closing a task keeps its notes and history and records that you closed it. It runs no actions and leaves other tasks in place. Active tasks cannot be closed here. Use Stop for a running task.
+
+Talk instead of typing:
+
+```bash
+freefall run --voice --provider gemini:gemini-3.1-flash-lite           # microphone
+freefall run --voice-file hello.wav --provider gemini:gemini-3.1-flash-lite
+freefall run --voice-file hola.wav --stt whisper-local --stt-language es   # voice stays on this Mac (below)
+freefall replay runs/                                                  # timing table of the last run
+```
 
 ### Voice that stays on your Mac
 
