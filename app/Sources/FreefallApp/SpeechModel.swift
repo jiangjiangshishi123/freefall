@@ -113,6 +113,24 @@ final class SpeechModels: ObservableObject {
     }
 }
 
+/// Navigating by button skips the name and size next to it. Use the same
+/// action names in Settings and the Voice step of onboarding.
+extension LocalSpeechModel {
+    func checkLabel(_ state: SpeechModelState) -> String {
+        state == .checking ? "Checking \(name)" : "\(name) unavailable"
+    }
+
+    func downloadLabel(_ state: SpeechModelState) -> String {
+        state == .missing ? "Download \(name)" : "Try again to download \(name)"
+    }
+
+    var downloadHint: String {
+        "Downloads from Hugging Face, checks the files and selects this model for speech recognition on this Mac."
+    }
+
+    var cancelLabel: String { "Cancel \(name) download" }
+}
+
 /// Settings > Voice: who turns speech into text.
 struct SpeechRecognitionSection: View {
     @ObservedObject var state: AppState
@@ -135,7 +153,7 @@ struct SpeechRecognitionSection: View {
                     Text("On-device speech is not part of this brain. Freefall.dmg includes it; for a source install with Python 3.12 or 3.13, run in the Freefall folder: make app")
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
-                ForEach(LocalSpeechModel.all) { row($0) }
+                ForEach(LocalSpeechModel.all) { row($0, models: models) }
             } else {
                 Text("On-device speech needs Python 3.12 or 3.13. Install Python 3.13, delete the .venv folder in the Freefall folder, then run: make app")
                     .font(T.callout).foregroundStyle(P.ink2)
@@ -143,34 +161,53 @@ struct SpeechRecognitionSection: View {
         }
     }
 
-    func row(_ m: LocalSpeechModel) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    func row(_ m: LocalSpeechModel, models: SpeechModels) -> some View {
+        let status = models.state(m.id)
+        let inUse = state.speechModel == m.id
+        return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
                 Text(m.name)
                 Text(m.size).font(T.caption).foregroundStyle(P.ink3)
                 Spacer()
-                switch models.state(m.id) {
-                case .checking, .unavailable: ProgressView().controlSize(.small)
+                switch status {
+                case .checking, .unavailable:
+                    ProgressView().controlSize(.small)
+                        .accessibilityLabel(m.checkLabel(status))
                 case .missing, .failed:
                     Button("Download") { models.install(m.id) { state.speechModel = m.id } }
                         .disabled(models.working != nil || models.needsRuntime)
+                        .accessibilityLabel(m.downloadLabel(status))
+                        .accessibilityValue(m.size)
+                        .accessibilityHint(m.downloadHint)
                 case .downloading(let p):
                     ProgressView(value: p).frame(width: 110)
+                        .accessibilityLabel("Downloading \(m.name)")
                     Text("\(Int(p * 100)) %").font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
+                        .accessibilityHidden(true)
                     Button("Cancel") { models.cancel() }
+                        .accessibilityLabel(m.cancelLabel)
+                        .accessibilityValue("\(Int(p * 100)) percent")
                 case .ready:
-                    if state.speechModel == m.id { Text("In use").font(T.caption).foregroundStyle(P.landed) }
+                    if inUse { Text("In use").font(T.caption).foregroundStyle(P.landed) }
                     Button("Remove") {
                         if state.speechModel == m.id { state.speechModel = "" }
                         models.remove(m.id)
                     }
                     .disabled(models.working != nil)
+                    .accessibilityLabel("Remove \(m.name)")
+                    .accessibilityValue(inUse ? "In use" : "Installed")
+                    .accessibilityHint(inUse ? removeSelectedHint : "Removes this model from this Mac.")
                 }
             }
             Text(m.note).font(T.callout).foregroundStyle(P.ink2)
-            if case .failed(let why) = models.state(m.id) { Text(why).font(T.callout).foregroundStyle(.red) }
+            if case .failed(let why) = status { Text(why).font(T.callout).foregroundStyle(.red) }
             if let why = models.removalErrors[m.id] { Text(why).font(T.callout).foregroundStyle(.red) }
         }
+    }
+
+    private var removeSelectedHint: String {
+        let fallback = state.voiceLocal ? "the local Whisper server" : "Cloud"
+        return "Selects \(fallback) for speech recognition before removing this model."
     }
 
     var note: String {

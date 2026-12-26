@@ -1,5 +1,6 @@
 import Foundation
 import FreefallCore
+import SwiftUI
 import Testing
 @testable import FreefallApp
 
@@ -72,4 +73,48 @@ import Testing
         #expect(!picked)
         #expect(m.state("whisper:turbo") == .missing)
     }
+}
+
+/// A mixed list includes two different Download buttons and two Remove buttons.
+/// No installer starts: the row sees only the synthetic model states.
+@MainActor
+@Test func settingsSpeechActionsIdentifyTheirModels() {
+    let state = onboardingState()
+    state.speechModel = "whisper:small"
+    let section = SpeechRecognitionSection(state: state)
+    var install = SpeechInstall()
+    func rows() -> some View {
+        let models = SpeechModels(preview: install)
+        return VStack {
+            ForEach(LocalSpeechModel.all) { section.row($0, models: models) }
+        }
+    }
+    let checking = speechControls(rows(), role: .busyIndicator)
+    #expect(Set(checking.keys) == Set(LocalSpeechModel.all.map { "Checking \($0.name)" }))
+    install.status(line: "parakeet:v3 missing")
+    install.status(line: "canary:180m-flash missing")
+    install.status(line: "whisper:small ready")
+    install.status(line: "whisper:turbo ready")
+    #expect(speechControls(rows()) == [
+        "Download Parakeet v3": "670 MB", "Download Canary 180M Flash": "580 MB",
+        "Remove Whisper Small": "In use", "Remove Whisper Turbo": "Installed",
+    ])
+    let cloud = speechControls(rows(), hints: true)
+    #expect(cloud["Remove Whisper Small"]?.contains("Cloud") == true)
+    state.voiceLocal = true
+    let local = speechControls(rows(), hints: true)
+    #expect(local["Remove Whisper Small"]?.contains("local Whisper server") == true)
+    #expect(local["Remove Whisper Turbo"] == cloud["Remove Whisper Turbo"])
+
+    install.begin("parakeet:v3")
+    install.install(line: "progress 0.42")
+    #expect(speechControls(rows())["Cancel Parakeet v3 download"] == "42 percent")
+    #expect(speechControls(rows(), role: .progressIndicator).keys.contains("Downloading Parakeet v3"))
+    install.install(line: "error Interrupted")
+    _ = install.ended()
+    #expect(speechControls(rows())["Try again to download Parakeet v3"] == "670 MB")
+    state.speechModel = "whisper:turbo"
+    let changed = speechControls(rows())
+    #expect(changed["Remove Whisper Turbo"] == "In use")
+    #expect(changed["Remove Whisper Small"] == "Installed")
 }

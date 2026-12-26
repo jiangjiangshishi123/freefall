@@ -123,16 +123,19 @@ extension OnboardingView {
     @ViewBuilder func speechAction(_ m: LocalSpeechModel, _ s: SpeechModelState, inUse: Bool) -> some View {
         switch s {
         case .checking, .unavailable:
-            if speech.available && !speech.needsRuntime && !isStatic { ProgressView().controlSize(.small) }
+            if speech.available && !speech.needsRuntime && !isStatic {
+                ProgressView().controlSize(.small).accessibilityLabel(m.checkLabel(s))
+            }
         case .missing, .failed:
             Button(s == .missing ? "Download" : "Try again") { download(m) }
                 .buttonStyle(OBSecondaryButton())
                 .disabled(speech.working != nil || speech.needsRuntime || !speech.available)
-                .obControl("Download \(m.name)", hint: "Downloads \(m.size) once from Hugging Face, checks every file, then keeps your voice on this Mac")
-        case .downloading:
+                .obControl(m.downloadLabel(s), hint: m.downloadHint, value: m.size)
+        case .downloading(let p):
             Button("Cancel") { speech.cancel() }
                 .buttonStyle(OBSecondaryButton())
-                .obControl("Cancel download", hint: "Stops the \(m.name) download. Nothing half-downloaded is kept.")
+                .obControl(m.cancelLabel, hint: "Stops the download. Nothing half-downloaded is kept.",
+                           value: "\(Int(p * 100)) percent")
         case .ready:
             if inUse {
                 OBStatusTag(on: true, onText: "In use").obLabel("\(m.name): in use")
