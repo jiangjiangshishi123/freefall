@@ -903,7 +903,14 @@ class Session:
         except AudioTooLong:
             raise
         except Exception as exc:
-            spec = local_speech.downloaded(exclude=self.cfg.stt)
+            if self.cfg.stt_language and "stt" not in self.cfg.named and not voice_stays_local(self.cfg):
+                # Only automatic fallback can prefer a different installed
+                # recognizer. Check readiness before giving any model the PCM.
+                spec = await asyncio.to_thread(
+                    local_speech.downloaded, exclude=self.cfg.stt, language_hint=self.cfg.stt_language
+                )
+            else:
+                spec = local_speech.downloaded(exclude=self.cfg.stt)
             if spec is None:
                 raise
             log(

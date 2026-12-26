@@ -72,6 +72,17 @@ class LocalModel:
     # when `revision` answers 404 or other bytes: upstream repos rewrite their
     # history, and the hashes, not the revision, decide what is installed.
     older: tuple[str, ...] = ()
+    detects: frozenset[str] = frozenset()  # for model selection only, never a forced language option
+
+
+# Language tokens in the pinned Whisper Small added_tokens.json. Turbo
+# includes these and Cantonese. Keep this separate from Canary's required
+# language option so the automatic detectors can still choose for themselves.
+_WHISPER_CODES = frozenset(
+    "af am ar as az ba be bg bn bo br bs ca cs cy da de el en es et eu fa fi fo fr gl gu ha haw he hi hr "
+    "ht hu hy id is it ja jw ka kk km kn ko la lb ln lo lt lv mg mi mk ml mn mr ms mt my ne nl nn no oc "
+    "pa pl ps pt ro ru sa sd si sk sl sn so sq sr su sv sw ta te tg th tk tl tr tt uk ur uz vi yi yo zh".split()
+)
 
 
 MODELS = {
@@ -101,6 +112,8 @@ MODELS = {
             "52f237ef8ceb35228717b31a9f689eec2b5d704b",  # config.json and vocab.txt
             "30888a17aa193ffcca9f8c9348bc03cee370bcc5",  # vocab.txt and both weights
         ),
+        # https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+        detects=frozenset("bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk".split()),
     ),
     # The int8 encoder invents text on CPUs without VNNI (Intel Macs), so this
     # pairs the full-precision encoder with the int8 decoder. 0.3.0 pinned
@@ -153,6 +166,7 @@ MODELS = {
         },
         "whisper",
         "quantized",
+        detects=_WHISPER_CODES,
     ),
     "whisper:turbo": LocalModel(
         "whisper-large-v3-turbo-quantized",
@@ -179,6 +193,7 @@ MODELS = {
         },
         "whisper",
         "quantized",
+        detects=_WHISPER_CODES | {"yue"},
     ),
 }
 DEFAULT = "parakeet:v3"
@@ -248,10 +263,18 @@ def problem(spec: str) -> str | None:
     return None
 
 
-def downloaded(exclude: str = "") -> str | None:
-    """A speech model on this computer that can run now, other than `exclude`:
-    push to talk's fallback when the configured speech-to-text cannot work."""
-    for spec in MODELS:
+def downloaded(exclude: str = "", *, language_hint: str = "") -> str | None:
+    """Prefer a ready model for the spoken language, retaining catalog order on ties or no match."""
+    from .languages import normalize_language
+
+    try:
+        code = normalize_language(language_hint)
+    except ValueError:
+        code = ""  # leave the original settings error to the caller
+    candidates = list(MODELS)
+    if code:
+        candidates.sort(key=lambda s: code not in (MODELS[s].languages or MODELS[s].detects))
+    for spec in candidates:
         if spec != exclude and problem(spec) is None:
             return spec
     return None
