@@ -1,0 +1,41 @@
+Main 97ea463f  |  No requests or screens sent by a bare check
+$ python probe.py   # Both client binaries and a loopback Python Hub
+freefall-linux keyless check exit=0 frames=0 requests=0 hint=False example=absent
+  planning request exit=1 missing_key
+  explicit simulated preview exit=0 acknowledgements=1
+freefall-windows keyless check exit=0 frames=0 requests=0 hint=False example=absent
+  planning request exit=1 missing_key
+  explicit simulated preview exit=0 acknowledgements=1
+freefall-linux Demo check exit=0 frames=0 requests=0 hint=False example=absent
+  explicit simulated preview exit=0 acknowledgements=5
+HTTP calls 0
+$ cargo test -p freefall-client-core --test keyless_instant a_connection_check
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 2 filtered out; finished in 1.03s
+
+PR 79514614  |  Separate simulated previews, unchanged planner error
+$ python probe.py   # Both client binaries and a loopback Python Hub
+freefall-linux keyless check exit=0 frames=0 requests=0 hint=True example=scroll down
+  The brain reports a missing planner key. Set it in the terminal that starts the brain and restart it. The instant example below needs no planner.
+  With the brain running separately, keep your --brain setting and try a simulated desktop with --fake --mode dry-run --text "scroll down"
+  planning request exit=1 missing_key
+  explicit simulated preview exit=0 acknowledgements=1
+freefall-windows keyless check exit=0 frames=0 requests=0 hint=True example=scroll down
+  The brain reports a missing planner key. Set it in your user environment variables and restart the brain. The instant example below needs no planner.
+  With the brain running separately, keep your --brain setting and try a simulated desktop with --fake --mode dry-run --text "scroll down"
+  planning request exit=1 missing_key
+  explicit simulated preview exit=0 acknowledgements=1
+After switching the fixture to scripted Demo
+freefall-linux Demo check exit=0 frames=0 requests=0 hint=True example=show me a dry run
+  The brain reports the scripted Demo planner. It plays a fixed example.
+  With the brain running separately, keep your --brain setting and try a simulated desktop with --fake --mode dry-run --text "show me a dry run"
+  explicit simulated preview exit=0 acknowledgements=5
+HTTP calls 0
+$ cargo test -p freefall-client-core --test keyless_instant a_connection_check
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 1.10s
+
+After combining the task, stdin and JSON changes with startup and keyless preview changes
+$ python controls.py   # Loopback session metadata and simulated requests
+freefall-linux checked 21 expected guides 6 same output on repeat, original lines and exit codes preserved
+freefall-linux JSON request required, one document for argv and stdin, no preview hint
+freefall-windows checked 21 expected guides 3 same output on repeat, original lines and exit codes preserved
+freefall-windows JSON request required, one document for argv and stdin, no preview hint
