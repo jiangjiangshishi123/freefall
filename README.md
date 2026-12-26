@@ -221,6 +221,12 @@ source .venv/bin/activate
 pip install -e ".[dev]"            # add ,voice for the microphone: ".[dev,voice]"
 ```
 
+For a long request, save it as UTF-8 text and use `freefall run --dry-run --text-file request.txt`.
+The file supplies the same input as one `--text` argument, including numbered and bulleted lists.
+Give one regular file up to 1 MiB. Freefall accepts a UTF-8 BOM and removes one final line ending.
+It does not read standard input for the request. The path is visible in the command line. As with
+`--text`, the request itself can reach the planner and local history. Use only text you want to share.
+
 For the command line only, grant Screen Recording, Accessibility and Input Monitoring to the terminal you run it from (the Mac app needs them on Freefall itself), then check your setup. `doctor` shows the terminal's permissions and Freefall.app's own, which API keys it can see (names only, never values), the selected model and whether its key is available (here, and in the app), and which models answer, then lists what to fix in plain words, with the exact System Settings page to open:
 
 ```bash

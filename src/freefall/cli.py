@@ -1449,6 +1449,17 @@ def cmd_run(args) -> int:
     # value prints as its length and kind only, like in the run log.
     scrub_console()
     cfg = _config_from_args(args)
+    if getattr(args, "text_file", None) is not None:
+        if len(args.text_file) != 1 or args.text is not None or args.voice or args.voice_file is not None:
+            print("error: choose one request source for --text-file", file=sys.stderr)
+            return 2
+        from .tasks.request_file import read_request
+
+        try:
+            args.text = read_request(args.text_file[0])
+        except ValueError as exc:
+            print(f"error: --text-file: {exc}", file=sys.stderr)
+            return 2
     # A blank path is falsy below and would quietly fall back to the mic or --text.
     if args.voice_file is not None and not args.voice_file.strip():
         print("error: --voice-file requires a nonblank WAV path", file=sys.stderr)
@@ -1702,6 +1713,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--decider",
         help="local | openai:gpt-6-luna | gemini-decision[:gemini-decision-2] | structured:<provider> | jev | nemotron",
+    )
+    r.add_argument(
+        "--text-file",
+        action="append",
+        metavar="PATH",
+        help="read one UTF-8 request, up to 1 MiB, instead of --text or voice input",
     )
     r.add_argument(
         "--text",
