@@ -1,0 +1,36 @@
+Main a85dec96 | Canary is ready. Which language reaches the recognizer?
+Offline stub engine. English preference. Canary and Whisper Turbo marked ready.
+
+Requested zh-CN | recognizer language en
+Doctor canary:180m-flash, audio stays on this device: ready, language Chinese
+Requested es-MX | recognizer language es
+Doctor canary:180m-flash, audio stays on this device: ready, language Spanish
+Requested auto | recognizer language en
+Doctor canary:180m-flash, audio stays on this device: ready, language auto
+zh-CN summary All good
+es-MX summary All good
+auto summary All good
+
+Four language mismatch cases on main (pytest excerpt)
+FAILED tests/test_canary_language.py::test_doctor_reports_the_language_canary_actually_uses[zh-CN-Chinese-en-English (en)]
+FAILED tests/test_canary_language.py::test_doctor_reports_the_language_canary_actually_uses[ja-Japanese-es-MX-Spanish (es)]
+FAILED tests/test_canary_language.py::test_doctor_reports_the_language_canary_actually_uses[it-Italian-fr_FR-French (fr)]
+FAILED tests/test_canary_language.py::test_doctor_reports_the_language_canary_actually_uses[zh-Hant-Chinese-de_DE.UTF-8-German (de)]
+4 failed in 1.50s
+
+PR eae0ce11 | Same settings and same recognizer options
+
+Requested zh-CN | recognizer language en
+Doctor On-device model ready. canary:180m-flash cannot use Chinese for transcription. It uses English (en) on this device. The planner keeps the Chinese hint.
+Advice Choose a supported --stt-language (en, de, es, fr). For automatic detection on this device, try --stt whisper:turbo.
+Requested es-MX | recognizer language es
+Doctor canary:180m-flash, audio stays on this device: ready, language Spanish
+Requested auto | recognizer language en
+Doctor canary:180m-flash, audio stays on this device: ready, language auto
+zh-CN summary needs attention
+es-MX summary All good
+auto summary All good
+
+Same four language mismatch cases on the PR
+....                                                                                            [100%]
+4 passed in 2.23s

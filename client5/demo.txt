@@ -1,0 +1,31 @@
+Main a85dec96   |   Scripted Python sessions, no real desktop or provider
+$ python compare.py   (numbered task lists and a note control)
+English                CLI tasks=2  session IDs=2  planner runs=2
+Chinese                CLI tasks=1  session IDs=1  planner runs=1
+Traditional Chinese    CLI tasks=1  session IDs=1  planner runs=1
+Japanese               CLI tasks=1  session IDs=1  planner runs=1
+Note text              CLI tasks=1  session IDs=1  planner runs=1
+$ pytest tests/test_task_list.py -k localized
+9 failed, 20 passed, 71 deselected in 1.38s
+
+PR 1d4528b3   |   Same text and test cases
+English                CLI tasks=2  session IDs=2  planner runs=2
+Chinese                CLI tasks=2  session IDs=2  planner runs=2
+Traditional Chinese    CLI tasks=2  session IDs=2  planner runs=2
+Japanese               CLI tasks=2  session IDs=2  planner runs=2
+Note text              CLI tasks=1  session IDs=1  planner runs=1
+$ pytest tests/test_task_list.py -k localized
+.............................                                                                   [100%]
+29 passed, 71 deselected in 5.32s
+
+$ python confirm-check.py   (simulated tab closures, three items)
+windows tasks 3
+ confirmation 1 approve True
+ confirmation 2 approve False
+ confirmations 2 commands ['press ctrl+w', 'done "tab closed"'] planner runs 2
+ results ['done', 'stopped', 'stopped']
+linux tasks 3
+ confirmation 1 approve True
+ confirmation 2 approve False
+ confirmations 2 commands ['press ctrl+w', 'done "tab closed"'] planner runs 2
+ results ['done', 'stopped', 'stopped']
