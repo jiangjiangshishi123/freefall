@@ -65,6 +65,13 @@ pub struct SessionCreate {
     pub platform: Option<Platform>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_notes: Option<bool>,
+    /// The app that started the brain proves its owner token with a fresh
+    /// nonce and HMAC-SHA256(token, "freefall owner app\n" + nonce); the
+    /// token itself never crosses the socket.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_nonce: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_proof: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -77,6 +84,10 @@ pub struct InputTextAppend {
     /// The explicit Run button: the text names a routine, never a new prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routine_only: Option<bool>,
+    /// The Mac app's on-device transcript of a push to talk the brain could
+    /// not transcribe: handled as speech.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spoken: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -156,11 +167,20 @@ pub struct ClientState {
     /// The target's name when it is frontmost, else null.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frontmost_app: Option<String>,
+    /// The bundle id of the app `frontmost_app` names (macOS), same rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frontmost_bundle: Option<String>,
     pub pointer: Point,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drive_consent: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ax_focus: Option<AxFocus>,
+    /// While the client holds frames (a password field it cannot hide, or
+    /// no Accessibility access): the reason, and since when.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames_held: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames_held_since: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -245,6 +265,10 @@ pub struct AxElements {
     pub truncated: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unchanged: Option<bool>,
+    /// Elements out of view, unnumbered: for the brain's safety gate only
+    /// (`privacy::gate_table`), never a target. Sent with `elements`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offscreen: Option<Vec<AxElement>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -256,6 +280,10 @@ pub struct AxResult {
     pub elements: Vec<AxElement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub windows: Option<Vec<[i64; 4]>>,
+    /// Every window that can put something in front of the app (its windows
+    /// on every layer, alerts, system prompts); the replan check reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covers: Option<Vec<[i64; 4]>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<[u32; 2]>,
 }

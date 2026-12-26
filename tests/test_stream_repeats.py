@@ -153,6 +153,8 @@ def test_a_live_tool_call_delivered_again_runs_once():
     agent._tool_tasks, agent._cancelled_calls, agent._answered = {}, set(), {}
     agent.repeated_calls = 0
     agent.trace = []
+    agent.heard_stop, agent._barged = False, set()
+    agent.echo_turn, agent._echoed, agent._tool_start = False, set(), {}
 
     class S:
         class clock:
