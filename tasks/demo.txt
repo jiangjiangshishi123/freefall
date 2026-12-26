@@ -1,0 +1,28 @@
+Main a85dec96    |   Fake planner and synthetic frames   |   Seeded temporary database
+$ freefall run --text "one-off request" --no-tap
+Planner task context on turn 1
+   #1 [queued] earlier customer
+   #3 [active] one-off request
+Previous title in the prompt    True
+Note available on turn 2        True
+Saved task database unchanged   False
+New replay logs                 1
+Exit status                     0
+
+$ pytest -q ...::test_no_history_isolates_prior_requests_before_the_first_turn
+E   AssertionError: assert 'earlier customer' not in 'Task: one-o... lines only.'
+1 failed in 0.35s
+
+PR 00660d2c      |   Same fixture   |   History disabled for one run
+$ freefall run --text "one-off request" --no-tap --no-history
+Planner task context on turn 1
+   #1 [active] one-off request
+Previous title in the prompt    False
+Note available on turn 2        True
+Saved task database unchanged   True
+New replay logs                 0
+Exit status                     0
+
+$ pytest -q tests/test_cli_no_history.py
+.....                                                                                           [100%]
+5 passed in 0.41s

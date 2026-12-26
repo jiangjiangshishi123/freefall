@@ -1,0 +1,29 @@
+Freefall | On-device speech | offline model verification
+Main a85dec96 | mock engine and synthetic speech | pytest excerpt
+E   AssertionError: assert [call('open mail', user=True)] == []
+E   AssertionError: assert [call('open mail', user=True)] == []
+FAILED tests/test_speech_model_verify.py::test_same_size_damage_cannot_start_a_spoken_task[weights.onnx]
+FAILED tests/test_speech_model_verify.py::test_same_size_damage_cannot_start_a_spoken_task[vocab.json]
+2 failed in 0.56s
+
+PR 9a3f0ef9 | same tests
+..                                                                                              [100%]
+2 passed in 0.56s
+
+Offline CLI demo using one synthetic 10-byte file, no speech engine
+Valid, 10 bytes. Size check passes: True
+$ freefall speech-model verify whisper:small
+verified whisper:small
+exit 0
+Last byte changed, 10 bytes. Size check passes: True
+$ freefall speech-model verify whisper:small
+error whisper:small file vocab.json: SHA-256 mismatch. Run freefall speech-model install whisper:small
+exit 1
+Original restored, 10 bytes. Size check passes: True
+$ freefall speech-model verify whisper:small
+verified whisper:small
+exit 0
+
+$ pytest -q tests/test_speech_model_verify.py
+..........                                                                                      [100%]
+10 passed in 0.81s
