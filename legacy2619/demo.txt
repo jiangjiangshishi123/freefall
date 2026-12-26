@@ -1,0 +1,25 @@
+Rust 1.98.1 | Protocol decoder, synthetic envelopes, no transport or client actions
+Each tree uses the original two test functions. Dependencies come from the offline cache.
+
+$ python3 verify.py
+Main d39501b3
+computer.label.updated    object accepted
+computer.label.updated    array  accepted
+live.state                object accepted
+live.state                array  accepted
+nope                      array  rejected
+test result: FAILED. 0 passed; 2 failed
+PR 518f1f13
+computer.label.updated    object accepted
+computer.label.updated    array  rejected
+live.state                object accepted
+live.state                array  rejected
+nope                      array  rejected
+test result: ok. 2 passed; 0 failed
+After combining with main 0e96ec33
+computer.label.updated    object accepted
+computer.label.updated    array  rejected
+live.state                object accepted
+live.state                array  rejected
+nope                      array  rejected
+test result: ok. 2 passed; 0 failed

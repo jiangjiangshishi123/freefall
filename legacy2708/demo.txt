@@ -1,0 +1,19 @@
+Rust 1.98.1 | Real name-selection loops, in-memory bus with three entries
+Simulated PIDs 10, 22, 10. No real applications, no D-Bus, no desktop.
+
+$ python3 verify.py
+Main d39501b3
+query=pid:010 pid_ids=[10, 22, 10] name_ids=[10, 22, 10]
+query=pid:99 pid_ids=[10, 22, 10] name_ids=[10, 22, 10]
+query=example pid_ids=[10, 22, 10] name_ids=[10, 22, 10]
+test result: FAILED. 0 passed; 1 failed
+PR 466d420b
+query=pid:010 pid_ids=[10, 22, 10] name_ids=[10, 10]
+query=pid:99 pid_ids=[10, 22, 10] name_ids=[]
+query=example pid_ids=[10, 22, 10] name_ids=[10, 22, 10]
+test result: ok. 1 passed; 0 failed
+Combined 6c882fd6
+query=pid:010 pid_ids=[10, 22, 10] name_ids=[10, 10]
+query=pid:99 pid_ids=[10, 22, 10] name_ids=[]
+query=example pid_ids=[10, 22, 10] name_ids=[10, 22, 10]
+test result: ok. 1 passed; 0 failed

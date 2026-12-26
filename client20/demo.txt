@@ -1,0 +1,36 @@
+Main d39501b3  |  The active task changes before disconnect, no command is delivered
+$ cargo test --offline interruption_probe   # Memory transport and two equal titles
+received freefall-linux/0.3 last active=1 commands=0 frames=0 posted=0
+observed brain closed the session |
+received freefall-linux/0.3 last active=2 commands=0 frames=0 posted=0
+observed brain closed the session |
+received freefall-windows/0.3 last active=1 commands=0 frames=0 posted=0
+observed brain closed the session |
+received freefall-windows/0.3 last active=2 commands=0 frames=0 posted=0
+observed brain closed the session |
+$ cargo test --offline runner::interrupted_tasks
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 90 filtered out; finished in 0.00s
+
+PR fef62365  |  One diagnostic in the order tasks first appeared
+$ cargo test --offline interruption_probe   # Memory transport and two equal titles
+received freefall-linux/0.3 last active=1 commands=0 frames=0 posted=0
+observed brain closed the session | log: Last user task states (order first seen) 1=active, 2=queued. Later changes are unknown. Check before retrying.
+received freefall-linux/0.3 last active=2 commands=0 frames=0 posted=0
+observed brain closed the session | log: Last user task states (order first seen) 1=queued, 2=active. Later changes are unknown. Check before retrying.
+received freefall-windows/0.3 last active=1 commands=0 frames=0 posted=0
+observed brain closed the session | log: Last user task states (order first seen) 1=active, 2=queued. Later changes are unknown. Check before retrying.
+received freefall-windows/0.3 last active=2 commands=0 frames=0 posted=0
+observed brain closed the session | log: Last user task states (order first seen) 1=queued, 2=active. Later changes are unknown. Check before retrying.
+$ cargo test --offline runner::interrupted_tasks
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 93 filtered out; finished in 0.00s
+
+After combining with task list waiting, stdin, JSON and the other client changes
+$ cargo test --offline json_probe   # Original JSON preserved, with separate diagnostics
+verified 3 unchanged JSON documents
+diagnostics 0 Last user task states (order first seen) 1=active, 2=queued. Later changes are unknown. Check before retrying.
+diagnostics 1 Last user task states (order first seen) 1=queued, 2=active. Later changes are unknown. Check before retrying.
+diagnostics 2 Last user task states (order first seen) 1=done, 2=active, 3=queued. Later changes are unknown. Check before retrying.
+$ cargo test --offline runner::interrupted_tasks
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 106 filtered out; finished in 0.00s
+$ cargo test --offline runner::progress::tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 106 filtered out; finished in 0.00s
