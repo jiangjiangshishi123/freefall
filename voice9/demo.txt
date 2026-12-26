@@ -1,0 +1,27 @@
+Main 97ea463f | Stop requested from inside local Whisper preparation, HTTP in memory only
+
+resample -> ['event loop', 'mock transport', 'Stop']
+  HTTP handoffs 1 | task starts 0
+wav -> ['event loop', 'mock transport', 'Stop']
+  HTTP handoffs 1 | task starts 0
+normal -> ['event loop', 'mock transport']
+  HTTP handoffs 1 | task starts 1
+  original 16 kHz WAV intact
+
+Same tests | Stop during resampling or WAV creation, four normal sample rates
+E   AssertionError: assert not ['/v1/audio/transcriptions']
+2 failed, 4 passed in 0.69s
+
+PR ed7455b8 | Stop can discard an unfinished recording before any HTTP handoff
+
+resample -> ['worker', 'Stop']
+  HTTP handoffs 0 | task starts 0
+wav -> ['worker', 'Stop']
+  HTTP handoffs 0 | task starts 0
+normal -> ['worker', 'mock transport']
+  HTTP handoffs 1 | task starts 1
+  original 16 kHz WAV intact
+
+Same tests | Stop during resampling or WAV creation, four normal sample rates
+6 passed in 0.59s
+Work already running can finish. No microphone, real server or desktop action.
