@@ -595,6 +595,14 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 **Do I need an API key?** Not to try it: the Demo model is scripted and runs offline, and a local model through Ollama needs no key. For real work, one OpenRouter key gives you most models; OpenAI, Anthropic and Gemini keys work directly.
 
+**Can I install speech models offline from a Hugging Face cache?** Yes. Point `HF_HUB_CACHE` at the [Hub cache](https://huggingface.co/docs/huggingface_hub/en/guides/manage-cache) directory containing the `models--…` folders. For example, run this in a POSIX shell.
+
+```sh
+HF_HUB_OFFLINE=1 HF_HUB_CACHE="$HOME/.cache/huggingface/hub" freefall speech-model install whisper:small
+```
+
+With `HF_HUB_OFFLINE=1`, Freefall checks its own files and Handy first, then the pinned snapshots in the selected cache. If you set only `HF_HOME` as the cache location, Freefall uses its `hub` subfolder. With neither location set, it checks only Freefall and Handy. A missing or invalid file stops the install with its name and no download. Removing a model leaves the Hub cache intact.
+
 **Where do my keys go?** The app keeps them in your login Keychain and passes the ones the brain needs (your model's key, the Live model's key, and OpenAI's for voice) to the brain it starts, as environment variables of that one process. A brain you start yourself, and the command line, read your environment instead. Keys are never written to files or logs, and provider errors that echo a key back are scrubbed before they are shown or logged.
 
 **My Ollama-compatible endpoint requires a Bearer key.** Set `OLLAMA_API_KEY` in the environment of the process that starts the brain, and the gateway's URL in the brain's config (`~/.config/freefall/config.toml`):

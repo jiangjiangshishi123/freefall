@@ -69,6 +69,8 @@ def _no_real_speech_models(tmp_path_factory: pytest.TempPathFactory, monkeypatch
     would answer where the test expects an error. Tests that need one set
     FREEFALL_MODELS_DIR themselves."""
     monkeypatch.setenv("FREEFALL_MODELS_DIR", str(tmp_path_factory.mktemp("speech-models")))
+    # Only explicit offline-install tests should consult a Hub cache.
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
 
 
 @pytest.fixture(autouse=True)

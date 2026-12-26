@@ -287,6 +287,19 @@ def ca_problem() -> str | None:
     return None
 
 
+def _offline_snapshots(model: LocalModel) -> tuple[Path, ...]:
+    """Only the requested Hub cache and the revisions in our catalog. Never follow refs/main."""
+    cache = os.environ.get("HF_HUB_CACHE")
+    if not cache:
+        home = os.environ.get("HF_HOME")
+        if not home:
+            return ()
+        cache = os.path.join(home, "hub")
+    repo = "models--" + model.repo.replace("/", "--")
+    snapshots = Path(os.path.expanduser(cache)) / repo / "snapshots"
+    return tuple(snapshots / revision for revision in (model.revision, *model.older))
+
+
 def install(
     spec: str,
     progress: Callable[[float], None] = lambda _: None,
@@ -307,6 +320,8 @@ def install(
     total = sum(size for _, size, _ in model.files.values())
     done = 0
     client = http
+    offline = os.environ.get("HF_HUB_OFFLINE", "").upper() in {"1", "ON", "YES", "TRUE"}
+    snapshots = _offline_snapshots(model) if offline else ()
 
     def connect() -> httpx.Client:
         # Built only when a file needs a download: an install from local
@@ -361,10 +376,19 @@ def install(
                         yield chunk
 
             sources = [target, *(d / model.folder / remote for d in (other_copies() if copies is None else copies))]
+            # Snapshots mirror the repo's paths. Copy and check the bytes even
+            # when the entry is a symlink into the Hub's shared blobs folder.
+            sources.extend(snapshot / remote for snapshot in snapshots)
             gone = 0
             revisions = (model.revision, *model.older)
             try:
                 ok = any(p.is_file() and p.stat().st_size == size and save(read(p)) for p in sources)
+                if offline and not ok:
+                    raise LocalSpeechError(
+                        f"HF_HUB_OFFLINE is on. No verified copy of {remote} for {spec}. "
+                        f"Point HF_HUB_CACHE at a cache with {model.repo}@{model.revision} "
+                        "or unset HF_HUB_OFFLINE to download."
+                    )
                 for revision in () if ok else revisions:
                     with connect().stream(
                         "GET", f"https://huggingface.co/{model.repo}/resolve/{revision}/{remote}"
