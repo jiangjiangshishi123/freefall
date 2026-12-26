@@ -1,0 +1,30 @@
+Main 97ea463f | Two interrupted CLI requests, then a different job
+Offline planner and synthetic capture. No real task, account or screen.
+Before cleanup | old draft and keep for later both queued
+$ freefall tasks
+exit 2 | no tasks command in this checkout
+$ freefall tasks list --titles
+exit 2 | no tasks command in this checkout
+$ freefall tasks close 1
+exit 2 | no tasks command in this checkout
+Next prompt | old draft: True | keep for later: True
+Notes kept: True | resumed #2: True | closed IDs: []
+
+$ pytest tests/test_cli_pending_tasks.py
+19 failed in 2.84s
+
+PR fbb72809 | Same job list and the same planner
+Before cleanup | old draft and keep for later both queued
+$ freefall tasks
+#1 [queued]
+#2 [queued]
+$ freefall tasks list --titles
+#1 [queued] 'old draft'
+#2 [queued] 'keep for later'
+$ freefall tasks close 1
+Closed queued task #1. Its history and notes are kept.
+Next prompt | old draft: False | keep for later: True
+Notes kept: True | resumed #2: True | closed IDs: [1]
+
+$ pytest tests/test_cli_pending_tasks.py
+19 passed in 1.67s
