@@ -1,0 +1,24 @@
+Main a85dec96    |   Fake input backend, loopback peer only
+A double click fails after one click. The peer closes after the result and a wait.
+$ cargo test -p freefall-client-core --test interrupted_run -- --nocapture
+running 2 tests
+Recorded clicks=1 before a failed command, no retry warning
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+PR 3b5c96e4    |   Identical synthetic failures with one click and zero clicks
+$ cargo test -p freefall-client-core --test interrupted_run -- --nocapture
+
+running 2 tests
+Fake backend recorded clicks=1, ok=false, no observed field.
+Run incomplete (mode=background). Check the app before retrying. Even a failed command may have sent some input. Input acknowledgements=0, failed or unknown commands=1.
+Fake backend recorded clicks=0, ok=false, no observed field.
+Run incomplete (mode=background). Check the app before retrying. Even a failed command may have sent some input. Input acknowledgements=0, failed or unknown commands=1.
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+$ cargo test -p freefall-client-core --lib interruption_advice
+
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.00s

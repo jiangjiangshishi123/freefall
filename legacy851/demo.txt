@@ -1,0 +1,38 @@
+Before | Previous revision ddf7fb2b of this PR
+Main has no bench_speech.py. The red tests use a real earlier draft.
+The synthetic stereo recording is replaced by silence just after the first read.
+
+Original WAV SHA-256 3472c888e538f301a191d1afe53e6eebb0c913df277f902a1f5057ca67330730
+Decoded mono PCM after replacement [0, 0] at 16000 Hz
+Scoring the same dropped Mandarin negation under three language tags
+zh observed-only CER 2/4 missed slots 1
+zh-CN rejected: check reference and required phrases
+ZH_Hans_CN rejected: check reference and required phrases
+
+Byte-identical tests (blob 4fc34b74)
+Earlier draft                5 failed, 42 passed in 1.13s
+Earlier draft on a85dec96    5 failed, 42 passed in 1.46s
+
+PR c487da2b | Same recording, same tags and same tests
+Original WAV SHA-256 3472c888e538f301a191d1afe53e6eebb0c913df277f902a1f5057ca67330730
+Decoded mono PCM after replacement [200, -151] at 16000 Hz
+Scoring the same dropped Mandarin negation under three language tags
+zh observed-only CER 2/4 missed slots 1
+zh-CN observed-only CER 2/4 missed slots 1
+ZH_Hans_CN observed-only CER 2/4 missed slots 1
+
+PR head                      47 passed in 0.94s
+Combined with a85dec96       47 passed in 1.44s
+
+After checking the score, replay the same five synthetic controls.
+The benchmark measures the detector. It does not change that detector.
+
+pause-zh 20 ms | main ends [980.0, 2020.0] | optional PR 1047 ends [2120.0]
+pause-zh 30 ms | main ends [990.0, 2040.0] | optional PR 1047 ends [2130.0]
+pause-zh 40 ms | main ends [1000.0, 2040.0] | optional PR 1047 ends [2120.0]
+two-zh 20 ms | main ends [980.0, 2180.0] | optional PR 1047 ends [1080.0, 2280.0]
+two-zh 30 ms | main ends [990.0, 2190.0] | optional PR 1047 ends [1080.0, 2280.0]
+two-zh 40 ms | main ends [1000.0, 2200.0] | optional PR 1047 ends [1080.0, 2280.0]
+Main end times match benchmark raw detector: 15 / 15
+Main voice policy unsupported
+Main + optional PR 1047 voice policy available
