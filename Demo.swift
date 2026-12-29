@@ -51,25 +51,33 @@ import FreefallClient
         let page=NSHostingView(rootView:AnyView(EmptyView()))
         deck.contentView=page
         defer {deck.orderOut(nil)}
-        let cases:[(String,String,String,Bool,String)]=[
-            ("Click in a dry run","click 50 60","dry-run",true,"Dry run. Click planned"),
-            ("A dispatched click","click 50 60","pid-events",true,"Click dispatched"),
-            ("A failed click","click 50 60","none",false,"Click failed"),
-            ("A keyboard shortcut","press cmd+l","hid-events",true,"Key press dispatched"),
-            ("A control press","press #2","ax-press",true,"Control press dispatched"),
-            ("Selecting a sidebar row","press #2","ax-select",true,"Control press dispatched"),
-            ("Selecting by click","click 10 20","ax-select",true,"Click dispatched"),
-            ("Text entry","type #3 \"Sample words\"","ax-insert",true,"Text entry dispatched"),
-            ("An app name","open \"Example App\"","workspace",true,"Open request dispatched"),
-            ("A failure after a partial attempt","click 50 60","hid-events",false,"Click failed")
+        let cases: [(String, String, ExecOutcome, String)] = [
+            ("Click in a dry run", "click 50 60", ExecOutcome(ok: true, via: "dry-run"), "Dry run. Click planned"),
+            ("A dispatched click", "click 50 60", ExecOutcome(ok: true, via: "pid-events"), "Click dispatched"),
+            ("Click refused before sending", "click 50 60",
+             ExecOutcome(ok: false, error: "off_target_window", via: "none"), "Click not sent"),
+            ("A failed action after dispatch", "click 50 60",
+             ExecOutcome(ok: false, error: "partial", via: "hid-events"), "Click failed"),
+            ("Text delivery unconfirmed", "type \"Demo\"",
+             ExecOutcome(ok: true, via: "pid-events", observed: ["confirm": Executor.unconfirmed]),
+             "Text entry dispatched, not confirmed"),
+            ("A keyboard shortcut", "press cmd+l", ExecOutcome(ok: true, via: "hid-events"), "Key press dispatched"),
+            ("A control press", "press #2", ExecOutcome(ok: true, via: "ax-press"), "Control press dispatched"),
+            ("Selecting a sidebar row", "press #2", ExecOutcome(ok: true, via: "ax-select"), "Control press dispatched"),
+            ("Selecting by click", "click 10 20", ExecOutcome(ok: true, via: "ax-select"), "Click dispatched"),
+            ("Text entry", "type #3 \"Sample words\"", ExecOutcome(ok: true, via: "ax-insert"), "Text entry dispatched"),
+            ("An app name", "open \"Example App\"", ExecOutcome(ok: true, via: "workspace"), "Open request dispatched"),
         ]
         let stage=changed ? "AFTER    /    NOW LABELS ONLY" : "BEFORE    /    v0.4.0   e2644207"
         let accent=changed ? Color(red:0,green:0.39,blue:0.26) : Color(red:0.65,green:0.22,blue:0.04)
         for (index,item) in cases.enumerated() {
-            let (heading,line,via,ok,expected)=item
-            var step=Step(id:"sample",line:line,text:Step.words(for:line),status:ok ? .done:.failed,ok:ok,via:via)
-            step.act=400
-            TaskBook.record(step,session:"fixture",in:&state.tasks)
+            let (heading, line, receipt, expected) = item
+            let (via, ok) = (receipt.via, receipt.ok)
+            state.commandDone(WireCommand(cmdID: "sample", line: line), receipt)
+            guard var step = state.current?.steps.first else { preconditionFailure("Missing step") }
+            check(step.line == line && step.via == via && step.ok == ok)
+            step.act = 400
+            TaskBook.record(step, session: "fixture", in: &state.tasks)
             try await settle()
             check(state.current?.steps == [step])
             let root=box.stepRow(step,time:0).frame(width:312,height:24).background(P.surfaceSunken)

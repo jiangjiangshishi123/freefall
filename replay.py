@@ -17,7 +17,7 @@ options = cli.parse_args()
 repo = options.repository.resolve()
 kit = Path(__file__).resolve().parent
 base_tree = "f5729c998ab13b54760684a442f1f35adc27de1c"
-issue_tree = "f546d930addb9edf284ddc45dc28ab2bd6e2a398"
+issue_tree = "d3371f598748e4dd18a27b9dd8b6f669bed7b675"
 row_test = "app/Tests/FreefallAppTests/NowActionLabelTests.swift"
 source = "app/Sources/FreefallApp/PopoverView.swift"
 one = "nowDistinguishesPlannedDispatchedAndFailedActions"
@@ -111,11 +111,23 @@ def run(app, stage, work):
     filter_args = ["--filter", one] if stage == "before" else filters
     output = checked(cmd + filter_args, current, environment, (1,) if stage == "before" else (0,))
     if stage == "before":
-        assert all(t in output for t in ("planned.label →", "sent.label →", "failed.label →", "with 18 issues"))
+        assert all(
+            t in output
+            for t in (
+                "planned.label →",
+                "sent.label →",
+                "refused.label →",
+                "failed.label →",
+                "unconfirmed.label →",
+                "with 23 issues",
+            )
+        )
     else:
         assert one + "() passed" in output and "Test run with 40 tests" in output
     for line in output.splitlines():
-        if re.search(r"(?:planned|sent|failed)\.label →|^.[ ]Test run with|^✔ Test nowDistinguishes", line):
+        if re.search(
+            r"(?:planned|sent|refused|failed|unconfirmed)\.label →|^.[ ]Test run with|^✔ Test nowDistinguishes", line
+        ):
             print(line, flush=True)
     debug = (scratch / "debug").resolve()
     (obj,) = list((debug / "ExecutableModules").glob("FreefallApp-*-testable.o"))
@@ -142,9 +154,9 @@ def run(app, stage, work):
     ]
     checked(compiler, current, environment)
     result = checked([current / "Demo"], current, dict(environment, TICKS="10", BUILD=stage, FRAMES=str(frames)))
-    assert result.count("Ask focus=true") == 10
+    assert result.count("Ask focus=true") == 11
     print(result, end="", flush=True)
-    assert len(list(frames.glob("*.pixels"))) == 100
+    assert len(list(frames.glob("*.pixels"))) == 110
     return frames
 
 
@@ -152,7 +164,7 @@ with tempfile.TemporaryDirectory(prefix="freefall-now-", dir="/private/tmp") as 
     workspace = Path(folder)
     original = run(base_tree, "before", workspace)
     updated = run(issue_tree, "after", workspace)
-    for index in range(100):
+    for index in range(110):
         filename = f"{index:03d}.pixels"
         assert (original / filename).read_bytes() == (updated / filename).read_bytes()
-    print("Pixel-identical native rows 100/100")
+    print("Pixel-identical native rows 110/110")
