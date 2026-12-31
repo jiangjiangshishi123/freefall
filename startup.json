@@ -1,0 +1,116 @@
+{
+  "base": "fa158a33c32015ba89e0bc81e23e38678ca09824",
+  "branch": "ffb730298bcdd7557da02351b67362e06834ee94",
+  "video": {
+    "sha256": "248de6637df84d96ffe3198c33dcfdf0b311508e33a212498f90fc0bb5d889eb",
+    "seconds": 61.625,
+    "resolution": [
+      1440,
+      900
+    ],
+    "fps": 8,
+    "frames": 493
+  },
+  "recordedStarts": [
+    {
+      "version": "main",
+      "commit": "fa158a33c32015ba89e0bc81e23e38678ca09824",
+      "observations": [
+        {
+          "addressBytes": 104,
+          "testListener": false,
+          "port": 46372,
+          "message": "error: port 46372 is in use by another program (another brain, or an app such as Docker Desktop; check with: lsof -i :46372). Start the brain with --port 46373 and point the client at the same port.",
+          "exit": 2,
+          "listening": false
+        },
+        {
+          "addressBytes": 103,
+          "testListener": true,
+          "port": 46372,
+          "message": "error: port 46372 is in use by another program (another brain, or an app such as Docker Desktop; check with: lsof -i :46372). Start the brain with --port 46373 and point the client at the same port.",
+          "exit": 2,
+          "listening": false
+        },
+        {
+          "addressBytes": 103,
+          "testListener": false,
+          "port": 46372,
+          "message": "brain listening on ws://127.0.0.1:46372/v1/session (provider=openai-compatible:Qwen3-VL-2B-Instruct decider=split:structured:openai:Qwen3-VL-2B-Instruct|local)",
+          "exit": null,
+          "listening": true
+        }
+      ],
+      "shutdown": 0,
+      "actualCommands": [
+        "press \"Python pathlib\""
+      ],
+      "task": "Open the \"Python pathlib\" bookmark and leave that document displayed.",
+      "observedStart": {
+        "address": "127.0.0.1:8443/library/filesys.html",
+        "title": "File and Directory Access — Python 3.13.18 documentation - Chromium"
+      },
+      "observedEnd": {
+        "address": "127.0.0.1:8443/library/pathlib.html",
+        "title": "pathlib — Object-oriented filesystem paths — Python 3.13.18 documentation - Chromium"
+      },
+      "clientExit": 0,
+      "status": "done"
+    },
+    {
+      "version": "change",
+      "commit": "ffb730298bcdd7557da02351b67362e06834ee94",
+      "observations": [
+        {
+          "addressBytes": 104,
+          "testListener": false,
+          "port": 46372,
+          "message": "error: the control socket path is too long for this system.",
+          "exit": 2,
+          "listening": false
+        },
+        {
+          "addressBytes": 103,
+          "testListener": true,
+          "port": 46372,
+          "message": "error: port 46372 is in use by another program (another brain, or an app such as Docker Desktop; check with: lsof -i :46372). Start the brain with --port 46373 and point the client at the same port.",
+          "exit": 2,
+          "listening": false
+        },
+        {
+          "addressBytes": 103,
+          "testListener": false,
+          "port": 46372,
+          "message": "brain listening on ws://127.0.0.1:46372/v1/session (provider=openai-compatible:Qwen3-VL-2B-Instruct decider=split:structured:openai:Qwen3-VL-2B-Instruct|local)",
+          "exit": null,
+          "listening": true
+        }
+      ],
+      "shutdown": 0,
+      "actualCommands": [
+        "press \"Python pathlib\""
+      ],
+      "task": "Open the \"Python pathlib\" bookmark and leave that document displayed.",
+      "observedStart": {
+        "address": "127.0.0.1:8443/library/filesys.html",
+        "title": "File and Directory Access — Python 3.13.18 documentation - Chromium"
+      },
+      "observedEnd": {
+        "address": "127.0.0.1:8443/library/pathlib.html",
+        "title": "pathlib — Object-oriented filesystem paths — Python 3.13.18 documentation - Chromium"
+      },
+      "clientExit": 0,
+      "status": "done"
+    }
+  ],
+  "separateOfflineStartupCheck": {
+    "main": {
+      "version": "fa158a33c32015ba89e0bc81e23e38678ca09824",
+      "output": "104 free exit 2 traceback False home shown False\nerror: port 57990 is in use by another program (another brain, or an app such as Docker Desktop; check with: lsof -i :57990). Start the brain with --port 57991 and point the client at the same port.\n103 held exit 2 traceback False home shown False\nerror: port 57990 is in use by another program (another brain, or an app such as Docker Desktop; check with: lsof -i :57990). Start the brain with --port 57991 and point the client at the same port.\n103 free exit 0 traceback False home shown False\nbrain listening on ws://127.0.0.1:57990/v1/session (provider=fake:demo decider=local)"
+    },
+    "pr": {
+      "version": "ffb730298bcdd7557da02351b67362e06834ee94",
+      "output": "104 free exit 2 traceback False home shown False\nerror: the control socket path is too long for this system.\n103 held exit 2 traceback False home shown False\nerror: port 57991 is in use by another program (another brain, or an app such as Docker Desktop; check with: lsof -i :57991). Start the brain with --port 57992 and point the client at the same port.\n103 free exit 0 traceback False home shown False\nbrain listening on ws://127.0.0.1:57991/v1/session (provider=fake:demo decider=local)"
+    }
+  }
+}

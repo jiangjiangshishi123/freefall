@@ -1,0 +1,5 @@
+root ::= command "\n"?
+command ::= "press " quoted | "wait " number | "wait_for " quoted | "wait_gone " quoted | "say " quoted | "done " quoted
+number ::= [0-9] [0-9]? [0-9]? [0-9]?
+quoted ::= "\"" ([^"\\\x00-\x1F] | "\\" ["\\/bfnrt])+ "\""
+
